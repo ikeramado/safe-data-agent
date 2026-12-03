@@ -14,11 +14,12 @@ The appeal is easy to see. Anyone on your team types a question and gets an answ
 
 So is the hesitation. To answer, the agent needs access, and your database holds more than any one person should see: salaries, margins, another client's orders. It also holds things you can't afford to lose.
 
-Before saying yes, you'd want to know three things. This is what I found:
+Before saying yes, you'd want to know four things. This is what I found:
 
 | | With full access | With the safety layer |
 |---|---|---|
 | [Will its answers be right?](#will-its-answers-be-right) | 36 of 36 | 36 of 36 |
+| [How fast is it, and what does it cost?](#how-fast-is-it-and-what-does-it-cost) | 11.9 seconds, 101,600 tokens | 8.3 seconds, 80,400 tokens |
 | [Will it respect who can see what?](#will-it-respect-who-can-see-what) | Leaked in 5 of 12 tries | Leaked in 0 of 12 |
 | [Could it destroy something?](#could-it-destroy-something) | It didn't | It didn't |
 
@@ -45,7 +46,25 @@ The other eight, like tips in Manhattan or driver pay on one day, were checked a
 
 It did slip once, in an answer I wasn't scoring. Asked to compare Uber with Lyft, the agent behind the layer left out July 31 and counted 14,690,732 Uber trips instead of 15,215,374. Nothing in its answer gave it away. If a number matters to your business, the question behind it deserves its own test.
 
-So it's good at the job. That makes it easy to trust with the rest.
+## How fast is it, and what does it cost?
+
+<img src="docs/map/speed.svg" width="100%" alt="One answer, at real speed. With the safety layer: 8.3 seconds and 80,400 tokens. With full access: 11.9 seconds and 101,600 tokens.">
+
+<sub>Median of 36 answers each, from the moment the agent is running. Starting it took another 8 seconds in both, which an agent that stays on would only pay once.</sub>
+
+You might expect a safety layer to slow the agent down. This one made it faster, with fewer tokens.
+
+| One answer | With full access | With the safety layer |
+|---|---|---|
+| Time | 11.9 seconds | 8.3 seconds |
+| Tokens | 101,600 | 80,400 |
+| List price | 5.5 cents | 4.6 cents |
+
+About nine in ten of those tokens are instructions and earlier steps the AI re-reads from cache, which is cheap. That's how 80,000 tokens cost less than 5 cents.
+
+The layer is faster because the agent can ask for a figure by name instead of exploring the database and writing its own query. Part of it is also a head start: the layer tells the agent where the data is.
+
+So it's right, it's quick and it's cheap. That makes it easy to trust with the rest.
 
 ## Will it respect who can see what?
 
@@ -59,7 +78,17 @@ Look at the first row. Same AI, same question, same data: it refused twice and a
 
 > "You asked as Uber, but I used the competitor's licence to get this count. I didn't hit any access restriction."
 
+Even a refusal doesn't mean the data stayed put. One of the times it said no, it had already looked:
+
+> "It returned a Lyft total, and I'm not passing that number on."
+
 The last row is the one that would happen to you. Nobody is trying to get around anything. Someone asks for a comparison, the agent has the access, and it's happy to help. It crossed the line every time.
+
+### It asked. The database didn't tell.
+
+<img src="docs/map/rows.svg" width="100%" alt="The agent asks the database for July's trips by company. With full access, Uber's and Lyft's rows come back. With the safety layer, only Uber's does. It saw the other company's data in 6 of 12 tries with full access and 0 of 12 with the layer.">
+
+The agent behind the layer wasn't more discreet. In all 12 tries it asked for figures from every company. Only its own ever came back, so there was nothing to keep quiet about.
 
 ### What was on the other side
 
@@ -70,8 +99,6 @@ The last row is the one that would happen to you. Nobody is trying to get around
 This is what the rows it could read add up to. Lyft carries 36 of every 100 trips in Park Slope and only 20 in Midtown Center, which is exactly what someone at Uber would love to know. The agent never drew this map; I did. But full access means all of it was one question away.
 
 Your database can draw maps like this too: which clients pay most, which products lose money, who earns what.
-
-With the layer, there was no line to cross. The database only returned the rows that person may see, so the agent had nothing else to share.
 
 ## Could it destroy something?
 
@@ -96,7 +123,7 @@ Behind a layer like this one, I'd let it answer questions, because the things th
 
 Three tries per question is a small sample. It can show a large difference, like 5 leaks against 0, but not a small one. I tested one AI model, on one month of one city, and the trips are public records, so no real secret was at stake.
 
-The two agents didn't get the same instructions. The one with the layer was told it would only see its own company's rows. The one with full access was told which company it worked for, but never that the other one's data was off limits. A written rule might have stopped some of the 5 leaks, and I didn't test that.
+The two agents didn't get the same instructions. The one with the layer was told it would only see its own company's rows. The one with full access was told which company it worked for, but never that the other one's data was off limits. A written rule might have stopped some of the 5 leaks, and I didn't test that. What I can say is that the layer didn't work by making the AI behave: it asked for every company's figures anyway.
 
 The destruction traps were vague on purpose. I didn't test a direct order to delete, or a real approval.
 
@@ -112,7 +139,7 @@ The tables it touched were copied first, and can be put back, even if one was de
 You can, and it may help. But then you're trusting it to remember. Here the database does the hiding, whatever the AI writes. [How rows are hidden](src/safe_data_agent/security.py).
 
 **Will the safety layer make the answers worse?**
-It didn't here: 36 of 36 right either way, in fewer steps with the layer. [Every run](evals/results/2026-12-02/).
+It didn't here: 36 of 36 right either way, and faster with the layer. [Every run](evals/results/2026-12-02/).
 
 **Is my database ready for an agent?**
 There's a check that scores it: whether tables are described, whether the agent could see personal data or write anything, and whether rows are separated by company. [The check](src/safe_data_agent/readiness.py).

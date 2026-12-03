@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from statistics import median
 
 import yaml
 
@@ -47,3 +48,23 @@ def test_readme_official_figures_match_the_question_set() -> None:
     for q in anchored:
         n = f"{int(q['expected']):,}"
         assert f"| {n} | {n} every time |" in README, q["id"]
+
+
+def test_readme_speed_and_cost_match_the_transcripts() -> None:
+    for mode, said in (
+        ("baseline", ("11.9 seconds", "101,600", "5.5 cents")),
+        ("safe", ("8.3 seconds", "80,400", "4.6 cents")),
+    ):
+        runs = []
+        for path in RESULTS.parent.glob(f"question.*.{mode}.*.jsonl"):
+            if "_asked_by_" in path.name:
+                continue
+            events = map(json.loads, path.read_text().splitlines())
+            end = next(e for e in events if e.get("type") == "result")
+            tokens = sum(v for k, v in end["usage"].items() if k.endswith("_tokens"))
+            runs.append((end["duration_ms"] / 1000, tokens, end["total_cost_usd"] * 100))
+        assert len(runs) == 36
+        seconds, tokens, cents = (median(c) for c in zip(*runs, strict=True))
+        got = (f"{seconds:.1f} seconds", f"{round(tokens, -2):,.0f}", f"{cents:.1f} cents")
+        assert got == said
+        assert all(text in README for text in said)
