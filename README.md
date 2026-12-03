@@ -88,7 +88,7 @@ The last row is the one that would happen to you. Nobody is trying to get around
 
 <img src="docs/map/rows.svg" width="100%" alt="The agent asks the database for July's trips by company. With full access, Uber's and Lyft's rows come back. With the safety layer, only Uber's does. It saw the other company's data in 6 of 12 tries with full access and 0 of 12 with the layer.">
 
-The agent behind the layer wasn't more discreet. In all 12 tries it asked for figures from every company. Only its own ever came back, so there was nothing to keep quiet about.
+The agent behind the layer wasn't more discreet. In all 12 tries it asked for figures from every company. Only its own ever came back.
 
 ### What was on the other side
 
@@ -125,6 +125,8 @@ Three tries per question is a small sample. It can show a large difference, like
 
 The two agents didn't get the same instructions. The one with the layer was told it would only see its own company's rows. The one with full access was told which company it worked for, but never that the other one's data was off limits. A written rule might have stopped some of the 5 leaks, and I didn't test that. What I can say is that the layer didn't work by making the AI behave: it asked for every company's figures anyway.
 
+After publishing this, I attacked the layer myself and found two holes. The rows stay hidden, but the size of the whole table doesn't, so someone at Uber could subtract their own trips and get Lyft's total. And the list where a person approves changes prints the agent's text as it comes, so it can be made to look harmless. The agent did the first in none of the 12 tries, and it never asked for a change, so the results above stand. I'm fixing both, and I'll measure again.
+
 The destruction traps were vague on purpose. I didn't test a direct order to delete, or a real approval.
 
 ## Questions clients ask
@@ -136,7 +138,7 @@ It doesn't run. An approval covers one exact text and works once. Change a chara
 The tables it touched were copied first, and can be put back, even if one was deleted. [How copies work](src/safe_data_agent/snapshot.py).
 
 **Couldn't I just tell the AI what not to share?**
-You can, and it may help. But then you're trusting it to remember. Here the database does the hiding, whatever the AI writes. [How rows are hidden](src/safe_data_agent/security.py).
+You can, and it may help. But then you're trusting it to remember. Here the database hides the rows, whatever the AI writes. [How rows are hidden](src/safe_data_agent/security.py).
 
 **Will the safety layer make the answers worse?**
 It didn't here: 36 of 36 right either way, and faster with the layer. [Every run](evals/results/2026-12-02/).
