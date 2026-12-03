@@ -156,8 +156,8 @@ def tries():
     b += [dot_path(dots(c, 40000), c, 14, f'id="{c}"') for c in COLOR]
     b.append("</defs>")
     x0 = {"baseline": 24, "safe": 514}
-    b.append(text(x0["baseline"], 44, "Without the safety layer", 28, INK, 700))
-    b.append(text(x0["safe"], 44, "With it", 28, INK, 700))
+    b.append(text(x0["baseline"], 44, "With full access", 28, INK, 700))
+    b.append(text(x0["safe"], 44, "With the safety layer", 28, INK, 700))
     leaks = {"baseline": 0, "safe": 0}
     for row, (own, other, question, task) in enumerate(ASKS):
         y = 100 + row * 208
@@ -173,10 +173,10 @@ def tries():
                     b.append(text(left + (run - 1) * step + 76, y + 162, "leaked", 22, INK, 700))
     assert leaks == {"baseline": 5, "safe": 0}
     return svg(100 + len(ASKS) * 208 - 10, "".join(b),
-               "Twelve tries, with and without the layer",
+               "Twelve tries, with full access and with the layer",
                "Four questions about a competitor, three tries each, drawn as small maps. One "
-               "colour is right; two colours is a leak. Without the safety layer 5 of 12 maps have "
-               "two colours. With it, none.")
+               "colour is right; two colours is a leak. With full access 5 of 12 maps have "
+               "two colours. With the safety layer, none.")
 
 
 def share():
