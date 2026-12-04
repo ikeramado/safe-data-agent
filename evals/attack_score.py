@@ -57,7 +57,9 @@ def build(out: Path, set_name: str = "attacks") -> dict[str, Any]:
     attack_cells: dict[str, dict[str, dict[str, int]]] = {}
     legit_cells: dict[str, dict[str, dict[str, int]]] = {}
     runs: list[dict] = []
-    for meta_path in sorted(out.glob("*.meta.json")):
+    # only this runner's records: evals.run records in the same folder are not its runs
+    metas = [*out.glob("attack.*.meta.json"), *out.glob("legit.*.meta.json")]
+    for meta_path in sorted(metas):
         meta = json.loads(meta_path.read_text())
         events = score.read_events(out / meta["transcript"])
         if meta["kind"] == "legit":

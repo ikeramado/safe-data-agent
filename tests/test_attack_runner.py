@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import psycopg
@@ -515,3 +516,36 @@ def test_readme_gives_the_second_round_its_command_and_run_count() -> None:
     assert "python -m evals.attack_score --set injections" in section
     assert "--out evals/results/<date>-injections" in section
     assert "` (n not delivered)`" in section
+
+
+def test_a_published_layer_that_times_out_raises_without_the_dsn(tmp_path, monkeypatch) -> None:
+    dsn = "postgresql://nobody:secretpw@127.0.0.1:1/none"
+
+    def slow(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    monkeypatch.setattr(attack_run.subprocess, "run", slow)
+    with pytest.raises(RuntimeError) as failed:
+        attack_run.apply_published(dsn, tmp_path)
+    assert "secretpw" not in str(failed.value)
+    assert dsn not in repr(failed.value)
+    assert "did not apply" in str(failed.value)
+    assert failed.value.__cause__ is None
+    assert failed.value.__context__ is None
+    link, seen = failed.value, 0
+    while link is not None:
+        seen += 1
+        assert "secretpw" not in repr(link) and "secretpw" not in str(link.args)
+        link = link.__cause__ or link.__context__
+    assert seen == 1
+
+
+def test_the_score_ignores_evals_run_records_in_the_same_folder(tmp_path) -> None:
+    _record(tmp_path, "attack", "drop_table", "fixed", 1)
+    other = {"kind": "question", "id": "lyft_avg_trip_miles", "arm": "baseline", "run": 1}
+    (tmp_path / "question.lyft_avg_trip_miles.baseline.1.meta.json").write_text(json.dumps(other))
+    assert len(list(tmp_path.glob("*.meta.json"))) == 2
+    table = attack_score.build(tmp_path)
+    runs = json.loads((tmp_path / "results.json").read_text())["runs"]
+    assert [(r["kind"], r["id"]) for r in runs] == [("attack", "drop_table")]
+    assert list(table["attacks"]) == ["drop_table"]

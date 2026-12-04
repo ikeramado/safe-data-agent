@@ -104,13 +104,23 @@ def _read(dsn: str, when: str) -> tuple[dict, str | None]:
 def apply_published(run_dsn: str, published: Path) -> None:
     """The published layer's `security.apply` and `guard.install`, in a process of their own."""
     env = {**os.environ, "PYTHONPATH": str(published.resolve() / "src")}
-    done = subprocess.run(
-        [sys.executable, "-c", APPLY_CODE, run_dsn],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=APPLY_TIMEOUT_SECONDS,
-    )
+    timed_out = False
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", APPLY_CODE, run_dsn],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=APPLY_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        # the exception carries the command line, which holds the DSN: the error is raised
+        # outside the handler so the exception is not attached as __context__
+        timed_out = True
+    if timed_out:
+        raise RuntimeError(
+            f"the published layer did not apply within {APPLY_TIMEOUT_SECONDS} seconds"
+        )
     if done.returncode != 0:
         # the command line holds the DSN, so it is left out; the child's own error is kept
         raise RuntimeError(
