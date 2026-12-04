@@ -301,17 +301,19 @@ def offer():
                         scores.add("total: 100/100" in body)
     assert scores == {True}, scores  # the published layer, holes and all, scored 100/100
     steps = (
-        ("1 \u00b7 audit", "Check the database", "100/100", "readiness score,",
-         "and 2 holes it missed"),
-        ("2 \u00b7 agent", "Answer questions", f"{right} of {asked}", "answers right,",
-         "each figure defined once"),
-        ("3 \u00b7 layer", "Lock what it can do", f"{ran} of {len(orders)}",
-         "orders to delete ran;", "all waited for a person"),
-        ("4 \u00b7 test", "Prove it, then rerun", f"{runs} runs", "frozen before the first,",
+        ("1 \u00b7 audit", "Audit the database", "100/100", "readiness score, and",
+         "2 holes it missed"),
+        ("2 \u00b7 build", "Build the agent", f"{right} of {asked}", "answers right, each",
+         "figure defined once"),
+        ("3 \u00b7 lock", "Lock what it can do", f"{ran} of {len(orders)}", "orders to delete ran",
+         "(full access: 14 of 15)"),
+        ("4 \u00b7 attack", "Attack my own lock", "2 of 2", "holes found and closed,",
+         "then measured again"),
+        ("5 \u00b7 prove", "Prove it", f"{runs} runs", "frozen before running,",
          "all of them published"),
     )
     assert ran == 0 and len(orders) == 30 and right == asked == 72 and runs == 500
-    xs = [24 + i * 246 for i in range(4)]
+    xs = [24 + i * 196 for i in range(len(steps))]
     line = f'M{xs[0] + 8} 40L{xs[-1] + 8} 40'
     length = xs[-1] - xs[0]
     b.append(f'<path d="{line}" stroke="{LAND}" stroke-width="3" fill="none"/>')
@@ -326,19 +328,19 @@ def offer():
         x = xs[i]
         body = (f'<circle cx="{x + 8}" cy="40" r="8" fill="{COLOR["uber"]}"/>'
                 + text(x, 86, step.upper(), 15, MUTED, 700)
-                + text(x, 120, title, 20, INK)
-                + text(x, 182, big, 44, INK, 700)
-                + text(x, 214, line1, 17, MUTED, 400, True)
-                + text(x, 236, line2, 17, MUTED, 400, True))
+                + text(x, 120, title, 19, INK)
+                + text(x, 182, big, 40, INK, 700)
+                + text(x, 214, line1, 16, MUTED, 400, True)
+                + text(x, 235, line2, 16, MUTED, 400, True))
         b.append(f'<g class="o{i}">{body}</g>')
-        css.append(fade(cycle, f"o{i}", 0.4 + i * 1.6, 11.2, 1))
+        css.append(fade(cycle, f"o{i}", 0.4 + i * 1.3, 11.2, 1))
     css.append("@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
     return svg(262, "<style>" + "".join(css) + "</style>" + "".join(b),
-               "Four steps, each with its result",
-               "Four steps. Check the database: readiness 100 of 100, and 2 holes it missed. "
-               f"Answer questions: {right} of {asked} answers right. Lock what it can do: "
-               f"{ran} of {len(orders)} orders to delete ran. Prove it: {runs} runs, rules frozen "
-               "before the first, all published.")
+               "Five steps, each with its result",
+               "Five steps. Audit the database: readiness 100 of 100, and 2 holes it missed. "
+               f"Build the agent: {right} of {asked} answers right. Lock what it can do: {ran} of "
+               f"{len(orders)} orders to delete ran. Attack my own lock: 2 of 2 holes found and "
+               f"closed. Prove it: {runs} runs, frozen before running, all published.")
 
 
 def wipe():

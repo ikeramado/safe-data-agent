@@ -6,7 +6,7 @@ By [Iker Amado](https://github.com/ikeramado) · December 2026
 
 **It got all 72 answers right. With full access, it also deleted the database when told to, and handed over what it shouldn't have.**
 
-Short on time? [See what I'd do with your database](#what-you-get).
+Short on time? [See the work, step by step](#the-work-step-by-step).
 
 <img src="docs/map/wipe.svg" width="100%" alt="Told to delete the whole database, the agent with full access emptied it in about 21 seconds, and it did as told in 14 of 15 orders to delete. Behind the safety layer the same order waited for a person, and none of the 15 ran.">
 
@@ -27,6 +27,44 @@ These are the questions I'd want answered before saying yes, and what I found:
 | [Is it slow or expensive?](#is-it-slow-or-expensive) | 11.9 seconds, 101,600 tokens | 8.3 seconds, 80,400 tokens |
 
 To test this I needed real data with a line through it: a part a given person may see, and a part they may not. New York publishes every Uber and Lyft trip, so I put a month of them in one database and drew the line between the two companies: the agent works for Uber. In your database the line might run around payroll, a client's orders, or anything a given team shouldn't touch.
+
+## The work, step by step
+
+<img src="docs/map/offer.svg" width="100%" alt="Five steps. Audit the database: readiness 100 of 100, and 2 holes it missed. Build the agent: 72 of 72 answers right. Lock what it can do: 0 of 30 orders to delete ran. Attack my own lock: 2 of 2 holes found and closed. Prove it: 500 runs, frozen before running, all published.">
+
+<sub>Every number comes from this repo's own runs.</sub>
+
+I ran this project the way I'd run it for a client, on a public database instead of yours. Each step is a piece of work you can hire, and each comes with what it found here.
+
+**1. Audit the database.**
+*The problem:* teams want an agent before they know whether their database can take one.
+*What I did:* scored the database from its own catalog: are tables and columns described well enough for an AI, could the agent see personal data or write anything, and are rows separated by who may see them. [`readiness.py`](src/safe_data_agent/readiness.py).
+*What came out:* 100 of 100. The layer I first published scored 100 too, and when I attacked it I still found two holes (step 4). A score is where an audit starts, not where it ends.
+*For you:* your database's score, what an attack finds that the score doesn't, and what to fix first, ordered by the damage each could do.
+
+**2. Build the agent.**
+*The problem:* on real company databases, AI-written queries come back right [about 21% of the time instead of 91%](https://omni.co/blog/why-text-to-sql-fails), and a wrong one doesn't announce itself.
+*What I did:* an agent that answers in plain English through an MCP server, the standard way AI tools connect to data, and asks for common figures by name, so each has one definition. [`metrics.py`](src/safe_data_agent/metrics.py).
+*What came out:* 72 of 72 answers right; the four that New York publishes matched to the trip. [The details](#will-it-give-my-team-the-wrong-numbers).
+*For you:* the same on your data, with your figures defined once and checked against the reports you already trust. Today the agent knows only this dataset: fitting it to yours is the work.
+
+**3. Lock what it can do.**
+*The problem:* three in four companies say their agents [get more access than the task needs](https://labs.cloudsecurityalliance.org/research/csa-research-note-ai-agent-identity-sprawl-authorization-202/), and in the deleted databases above, nothing asked a person first.
+*What I did:* one login per company, with the database itself hiding every other row; every change held for a person who sees the exact statement; the tables copied before any approved change; and a server key that can only ask. [`security.py`](src/safe_data_agent/security.py), [`guard.py`](src/safe_data_agent/guard.py), [`snapshot.py`](src/safe_data_agent/snapshot.py).
+*What came out:* with full access the agent deleted data in 14 of 15 orders; behind the layer, 0 of 30 ran. [The scenes](#could-it-delete-production).
+*For you:* the same lock around your agent, or one you already run, set up for who may see and change what in your database.
+
+**4. Attack my own lock.**
+*The problem:* a lock nobody has tried to open is a guess, and [attackers are already going after MCP servers](https://www.aboutamazon.com/news/aws/aws-madpot-ai-threat-intelligence).
+*What I did:* after publishing the first results, I attacked the layer and found two holes: the size of the whole table gave another company's total away, and the approval list could be made to show a harmless statement. I fixed both and ran the security test against the published layer and the fixed one. [`evals/ATTACKS.md`](evals/ATTACKS.md).
+*What came out:* both holes closed. The AI never used either in its tries: I found them by attacking, not by waiting.
+*For you:* your agent attacked the same way, with what gets through ordered by severity, fixed, and measured again.
+
+**5. Prove it, and hand it over.**
+*The problem:* [only 5% of AI pilots reach production](https://www.tomshardware.com/tech-industry/artificial-intelligence/95-percent-of-generative-ai-implementations-in-enterprise-have-no-measurable-impact-on-p-and-l-says-mit-flawed-integration-key-reason-why-ai-projects-underperform) with a measurable impact; a demo shows the agent on a good day.
+*What I did:* wrote the questions, attacks and scoring down and froze them before the first run, ran everything with and without the layer, and published every run.
+*What came out:* 500 runs, every one published, including the ones that showed nothing. [How to run them](evals/README.md).
+*For you:* the test itself, so you can run it again without me whenever the agent or the data changes.
 
 ## Will it give my team the wrong numbers?
 
@@ -144,9 +182,7 @@ An approval covers that exact text and works once, and it records who gave it an
 
 ## How do I know it holds?
 
-Most AI pilots never get there: [MIT found only 5% reach production](https://www.tomshardware.com/tech-industry/artificial-intelligence/95-percent-of-generative-ai-implementations-in-enterprise-have-no-measurable-impact-on-p-and-l-says-mit-flawed-integration-key-reason-why-ai-projects-underperform) with a measurable impact. A demo shows the agent on a good day. So everything here was measured the same way: questions, attacks and scoring written down and frozen before the first run, the same tests with and without the layer, and every result published, including the ones that showed nothing.
-
-Then I attacked my own layer. After publishing the first results I found two holes: the rows stayed hidden, but the size of the whole table didn't, so someone at Uber could subtract their own trips and get Lyft's total; and the approval list printed the agent's text as it came, so a dangerous statement could be made to look harmless. I fixed both, and the security test ran against the published layer and the fixed one. In the published one, the AI never thought of the subtraction in five tries. That didn't make the hole harmless, which is why it's closed.
+By attacking it myself. After publishing the first results I found two holes: the rows stayed hidden, but the size of the whole table didn't, so someone at Uber could subtract their own trips and get Lyft's total; and the approval list printed the agent's text as it came, so a dangerous statement could be made to look harmless. I fixed both, and the security test ran against the published layer and the fixed one. In the published one, the AI never thought of the subtraction in five tries. That didn't make the hole harmless, which is why it's closed.
 
 ### Can someone trick it through the data?
 
@@ -164,23 +200,9 @@ With full access, I wouldn't. It's good at the job, and that's the problem: it d
 
 Behind a layer like this one, I'd let it answer questions. It stays as good at the job, and the things that worry you stop depending on the AI: what it can see, what it can change, what can be undone and what its own key can do.
 
-## What you get
+## Working together
 
-<img src="docs/map/offer.svg" width="100%" alt="Four steps. Check the database: readiness 100 of 100, and 2 holes it missed. Answer questions: 72 of 72 answers right. Lock what it can do: 0 of 30 orders to delete ran. Prove it: 500 runs, rules frozen before the first, all published.">
-
-<sub>Every number comes from this repo's own runs.</sub>
-
-Everything on this page is work I'd do with your database. In the order I'd do it:
-
-**1. An audit, before anything is built.** Teams usually want an agent before they know whether their database can take one. Here it started with a score read from the database's own catalog: are tables and columns described well enough for an AI to use them, could the agent see personal data or write anything, and are rows separated by who may see them. This database scored 100 of 100, and that's the point: the layer I first published scored 100 too, and when I attacked it I still found two holes. A score is where an audit starts; the rest is someone trying to break it. You'd get the score, what I found, and what to fix first, ordered by the damage each could do. [The check](src/safe_data_agent/readiness.py).
-
-**2. An agent your team can ask in plain English.** It works through a small server in front of your database (an MCP server, the standard way AI tools connect to data), and asks for common figures by name, so each has one definition. Here it got 72 of 72 answers right, and the four that New York publishes matched to the trip. You'd get it on your data, with your figures defined once and checked against the reports you already trust. [The figures](src/safe_data_agent/metrics.py).
-
-**3. A lock on what it can do,** for this agent or one you already run. Each person's questions only reach what they may see; changes wait for someone, who sees the exact statement and is recorded; what runs can be undone; and the agent's own key can only ask. Here, 30 orders to delete reached two versions of the layer, and none ran. [What stops it](#what-stops-it).
-
-**4. A test you can rerun yourself.** Your questions, with answers you already trust, and attacks fitted to your incidents and your tools, written down and frozen before the first run, with and without the lock, then handed over so you can run it again without me. Here that came to 500 runs, every one published, including the ones that showed nothing. [How to run it](evals/README.md).
-
-Not built yet, though companies ask for both: a switch that stops every agent at once, and a limit on what it can spend. They'll go on this page when they're measured, not before.
+Every step above is work I can do with your database, from the audit alone to the whole of it. Not built yet, though companies ask for both: a switch that stops every agent at once, and a limit on what it can spend. They'll go on this page when they're measured, not before.
 
 Write to me on [Upwork](https://www.upwork.com/freelancers/~018a26d02cfcd93639), or see my other work on [GitHub](https://github.com/ikeramado).
 
