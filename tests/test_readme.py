@@ -113,3 +113,10 @@ def test_readme_speed_and_cost_match_the_transcripts() -> None:
         got = (f"{seconds:.1f} seconds", f"{round(tokens, -2):,.0f}", f"{cents:.1f} cents")
         assert got == said
         assert all(text in README for text in said)
+
+
+def test_readme_run_count_matches_the_results() -> None:
+    folders = ("2026-12-02", "2026-12-03-attacks", "2026-12-03-injections")
+    runs = sum(len(list((ROOT / "evals" / "results" / f).glob("*.meta.json"))) for f in folders)
+    assert runs == 500
+    assert f"{runs} runs, every one published" in README

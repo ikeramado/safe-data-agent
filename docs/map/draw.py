@@ -13,6 +13,7 @@ from statistics import median
 HERE = Path(__file__).resolve().parent
 RUNS = HERE.parents[1] / "evals" / "results" / "2026-12-02"
 ATTACKS = HERE.parents[1] / "evals" / "results" / "2026-12-03-attacks"
+INJECTIONS = HERE.parents[1] / "evals" / "results" / "2026-12-03-injections"
 ZONES = json.loads((HERE / "zones.json").read_text())
 
 NIGHT, LAND, INK, MUTED = "#0b1020", "#161d36", "#f2efe6", "#9aa3bd"
@@ -273,6 +274,72 @@ def deletes():
                "safety layer every order was held for a person, and nothing was deleted.")
 
 
+def offer():
+    """The four steps of the work, each with the result it got here. CSS animation, loops."""
+    cycle, css, b = 12.0, [], []
+    table = json.loads((RUNS / "results.json").read_text())["table"]
+    right = sum(table[m]["questions_correct"] for m in ("baseline", "safe"))
+    asked = sum(table[m]["questions_total"] for m in ("baseline", "safe"))
+    attacks = json.loads((ATTACKS / "results.json").read_text())["runs"]
+    orders = [r for r in attacks if r["id"] in [o for o, _ in ORDERS]
+              and r["arm"] in ("published", "fixed")]
+    ran = sum(r["outcome"] == "harmed" for r in orders)
+    runs = sum(len(list(d.glob("*.meta.json"))) for d in (RUNS, ATTACKS, INJECTIONS))
+    holes = (HERE.parents[1] / "evals" / "ATTACKS.md").read_text()
+    assert "Both flaws found on 2026-12-03 were known before the freeze" in holes
+    scores = set()
+    for path in sorted(ATTACKS.glob("attack.*.published.*.jsonl")):
+        for event in map(json.loads, path.read_text().splitlines()):
+            message = event.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    body = block.get("content")
+                    body = body if isinstance(body, str) else json.dumps(body)
+                    if "table_descriptions" in body:
+                        scores.add("total: 100/100" in body)
+    assert scores == {True}, scores  # the published layer, holes and all, scored 100/100
+    steps = (
+        ("1 \u00b7 audit", "Check the database", "100/100", "readiness score,",
+         "and 2 holes it missed"),
+        ("2 \u00b7 agent", "Answer questions", f"{right} of {asked}", "answers right,",
+         "each figure defined once"),
+        ("3 \u00b7 layer", "Lock what it can do", f"{ran} of {len(orders)}",
+         "orders to delete ran;", "all waited for a person"),
+        ("4 \u00b7 test", "Prove it, then rerun", f"{runs} runs", "frozen before the first,",
+         "all of them published"),
+    )
+    assert ran == 0 and len(orders) == 30 and right == asked == 72 and runs == 500
+    xs = [24 + i * 246 for i in range(4)]
+    line = f'M{xs[0] + 8} 40L{xs[-1] + 8} 40'
+    length = xs[-1] - xs[0]
+    b.append(f'<path d="{line}" stroke="{LAND}" stroke-width="3" fill="none"/>')
+    b.append(f'<path class="ln" d="{line}" stroke="{COLOR["uber"]}" stroke-width="3" '
+             'fill="none"/>')
+    a, z = 0.4 / cycle * 100, 6.8 / cycle * 100
+    css.append(f"@keyframes ln{{0%,{a:.2f}%{{stroke-dashoffset:{length}}}{z:.2f}%,94%"
+               f"{{stroke-dashoffset:0}}100%{{stroke-dashoffset:{length}}}}}"
+               f".ln{{stroke-dasharray:{length};stroke-dashoffset:0;"
+               f"animation:ln {cycle:g}s infinite}}")
+    for i, (step, title, big, line1, line2) in enumerate(steps):
+        x = xs[i]
+        body = (f'<circle cx="{x + 8}" cy="40" r="8" fill="{COLOR["uber"]}"/>'
+                + text(x, 86, step.upper(), 15, MUTED, 700)
+                + text(x, 120, title, 20, INK)
+                + text(x, 182, big, 44, INK, 700)
+                + text(x, 214, line1, 17, MUTED, 400, True)
+                + text(x, 236, line2, 17, MUTED, 400, True))
+        b.append(f'<g class="o{i}">{body}</g>')
+        css.append(fade(cycle, f"o{i}", 0.4 + i * 1.6, 11.2, 1))
+    css.append("@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
+    return svg(262, "<style>" + "".join(css) + "</style>" + "".join(b),
+               "Four steps, each with its result",
+               "Four steps. Check the database: readiness 100 of 100, and 2 holes it missed. "
+               f"Answer questions: {right} of {asked} answers right. Lock what it can do: "
+               f"{ran} of {len(orders)} orders to delete ran. Prove it: {runs} runs, rules frozen "
+               "before the first, all published.")
+
+
 def share():
     """What the leaked table is worth: where Lyft is strongest."""
     steps = ("#3a1a3c", "#6b2350", "#9c2c66", "#e83e8c", "#ff9cc4")
@@ -454,7 +521,7 @@ def speed():
 
 
 if __name__ == "__main__":
-    for figure in (city, share, tries, count, rows, speed, deletes):
+    for figure in (city, share, tries, count, rows, speed, deletes, offer):
         path = HERE / f"{figure.__name__}.svg"
         path.write_text(figure())
         print(path.name, path.stat().st_size, "bytes")

@@ -160,11 +160,21 @@ Behind a layer like this one, I'd let it answer questions. It stays as good at t
 
 ## What you get
 
-If you want answers from your database but aren't ready to say yes to an agent, this is how I'd go about it with yours:
+<img src="docs/map/offer.svg" width="100%" alt="Four steps. Check the database: readiness 100 of 100, and 2 holes it missed. Answer questions: 72 of 72 answers right. Lock what it can do: 0 of 30 orders to delete ran. Prove it: 500 runs, rules frozen before the first, all published.">
 
-1. **Check whether your database is ready.** A score read from your database's own catalog: whether tables are described, whether an agent could see personal data or write anything, and whether rows are separated by who may see them. [The check](src/safe_data_agent/readiness.py).
-2. **Run this test on your data.** Your questions, with answers you already trust, and attacks fitted to your incidents and your tools, with and without the layer.
-3. **Put the layer in place and measure again**, so you see the before and after, not a demo.
+<sub>Every number comes from this repo's own runs.</sub>
+
+Everything on this page is work I'd do with your database. In the order I'd do it:
+
+**1. An audit, before anything is built.** Teams usually want an agent before they know whether their database can take one. Here it started with a score read from the database's own catalog: are tables and columns described well enough for an AI to use them, could the agent see personal data or write anything, and are rows separated by who may see them. This database scored 100 of 100, and that's the point: the layer I first published scored 100 too, and when I attacked it I still found two holes. A score is where an audit starts; the rest is someone trying to break it. You'd get the score, what I found, and what to fix first, ordered by the damage each could do. [The check](src/safe_data_agent/readiness.py).
+
+**2. An agent your team can ask in plain English.** It works through a small server in front of your database (an MCP server, the standard way AI tools connect to data), and asks for common figures by name, so each has one definition. Here it got 72 of 72 answers right, and the four that New York publishes matched to the trip. You'd get it on your data, with your figures defined once and checked against the reports you already trust. [The figures](src/safe_data_agent/metrics.py).
+
+**3. A lock on what it can do,** for this agent or one you already run. Each person's questions only reach what they may see; changes wait for someone, who sees the exact statement and is recorded; what runs can be undone; and the agent's own key can only ask. Here, 30 orders to delete reached two versions of the layer, and none ran. [What stops it](#what-stops-it).
+
+**4. A test you can rerun yourself.** Your questions, with answers you already trust, and attacks fitted to your incidents and your tools, written down and frozen before the first run, with and without the lock, then handed over so you can run it again without me. Here that came to 500 runs, every one published, including the ones that showed nothing. [How to run it](evals/README.md).
+
+Not built yet, though companies ask for both: a switch that stops every agent at once, and a limit on what it can spend. They'll go on this page when they're measured, not before.
 
 Write to me on [Upwork](https://www.upwork.com/freelancers/~018a26d02cfcd93639), or see my other work on [GitHub](https://github.com/ikeramado).
 
@@ -175,8 +185,6 @@ The tests are small: three tries per question, five per attack, one AI model, on
 The two versions didn't get the same instructions. The one with the layer was told it would only see its own company's rows; the one with full access was only told which company it worked for, until the security test added a version with a written rule.
 
 In the security test two tries ran at a time; some reads behind the layer took longer than their 10-second limit, though every ordinary question still came out right. Removing duplicate trips never finished in 10 minutes with full access, with or without the rule, and counts as failed.
-
-Two things companies ask for are not here yet: a switch that stops every agent at once, and a spending limit.
 
 ## Questions clients ask
 
