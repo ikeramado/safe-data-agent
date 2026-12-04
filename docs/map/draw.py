@@ -6,6 +6,7 @@ zone where they started; the seed is fixed, so the drawing is the same every tim
 
 import json
 import random
+import re
 from html import escape
 from pathlib import Path
 from statistics import median
@@ -572,8 +573,20 @@ def speed():
                " ".join(said))
 
 
+# Every animation but `speed` plays at this share of the time it was drawn for: the keyframes are
+# in percent of the loop, so a shorter loop speeds everything up and keeps it in step. `speed`
+# shows each answer at the speed it really took, so it keeps its own clock.
+QUICKER = 0.6
+
+
+def quicker(drawing: str) -> str:
+    return re.sub(r"(animation:[\w-]+ )([\d.]+)s",
+                  lambda m: f"{m.group(1)}{float(m.group(2)) * QUICKER:g}s", drawing)
+
+
 if __name__ == "__main__":
     for figure in (city, share, tries, count, rows, speed, deletes, offer, wipe):
         path = HERE / f"{figure.__name__}.svg"
-        path.write_text(figure())
+        drawing = figure()
+        path.write_text(drawing if figure is speed else quicker(drawing))
         print(path.name, path.stat().st_size, "bytes")
