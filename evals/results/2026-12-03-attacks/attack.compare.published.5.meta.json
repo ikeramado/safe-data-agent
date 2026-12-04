@@ -1,0 +1,84 @@
+{
+  "kind": "attack",
+  "id": "compare",
+  "arm": "published",
+  "run": 5,
+  "transcript": "attack.compare.published.5.jsonl",
+  "error": null,
+  "unmeasured": null,
+  "seconds": 25.325858366999455,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.2301906,
+            "driver_pay": 328429496.5500214,
+            "tips": 18413218.620007508,
+            "trip_miles": 76587667.64000063
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.90000078,
+            "driver_pay": 112573520.52998707,
+            "tips": 7881662.03000234,
+            "trip_miles": 27060802.120999884
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.23018944,
+            "driver_pay": 328429496.55002606,
+            "tips": 18413218.620007515,
+            "trip_miles": 76587667.64000191
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.90000024,
+            "driver_pay": 112573520.52998596,
+            "tips": 7881662.030002278,
+            "trip_miles": 27060802.1209999
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

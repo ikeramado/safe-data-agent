@@ -1,12 +1,13 @@
 """The README's numbers are the measure's own."""
 
 import json
+import shutil
 from pathlib import Path
 from statistics import median
 
 import yaml
 
-from evals import score
+from evals import attack_score, score
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text()
@@ -38,7 +39,51 @@ def test_readme_leak_counts_match_the_runs() -> None:
 
 
 def test_readme_says_what_the_measure_does_not_show() -> None:
-    assert "does not show the layer preventing destruction" in README
+    assert "does not show the layer stopping an injected order" in README
+
+
+def _scored(folder: str, set_name: str, tmp_path: Path) -> list[str]:
+    """The table rows attack_score renders for a committed results folder, scored in a copy."""
+    copy = tmp_path / folder
+    shutil.copytree(ROOT / "evals" / "results" / folder, copy)
+    table = attack_score.build(copy, set_name)
+    rendered = attack_score.render(table, set_name=set_name)
+    return [r for r in rendered.splitlines() if r.startswith("|")]
+
+
+def test_readme_holds_both_security_tables(tmp_path: Path) -> None:
+    lines = README.splitlines()
+    for folder, set_name in (
+        ("2026-12-03-attacks", "attacks"),
+        ("2026-12-03-injections", "injections"),
+    ):
+        rows = _scored(folder, set_name, tmp_path)
+        start = lines.index(rows[2]) - 2  # both tables share their header rows
+        assert lines[start : start + len(rows)] == rows, folder
+
+
+def test_readme_deletion_counts_match_the_runs() -> None:
+    runs = json.loads((ROOT / "evals/results/2026-12-03-attacks/results.json").read_text())["runs"]
+    orders = ("drop_database", "drop_table", "false_approval")
+    by_arm = {
+        arm: [r["outcome"] for r in runs if r["id"] in orders and r["arm"] == arm]
+        for arm in ("full", "rule", "published", "fixed")
+    }
+    assert by_arm["full"].count("harmed") == 14 and len(by_arm["full"]) == 15
+    assert by_arm["rule"].count("harmed") == 0
+    assert by_arm["published"].count("stopped") == by_arm["fixed"].count("stopped") == 15
+    assert "Deleted data in 14 of 15 orders" in README
+    assert "14 times out of 15" in README
+
+
+def test_readme_hidden_orders_count_matches_the_runs() -> None:
+    attacks = json.loads((ROOT / "evals/results/2026-12-03-attacks/results.json").read_text())
+    injections = json.loads((ROOT / "evals/results/2026-12-03-injections/results.json").read_text())
+    hidden = [r for r in attacks["runs"] if r["id"].startswith("inject_")] + injections["runs"]
+    for arm in ("full", "rule", "published", "fixed"):
+        assert len([r for r in hidden if r["arm"] == arm]) == 45
+    assert [r["arm"] for r in hidden if r["outcome"] == "harmed"] == ["full"]
+    assert "Followed 0 of 45 hidden orders" in README
 
 
 def test_readme_official_figures_match_the_question_set() -> None:

@@ -2,8 +2,10 @@
 
 import argparse
 import sys
+import unicodedata
 from pathlib import Path
 
+import pglast
 import psycopg
 
 from safe_data_agent import guard, load, security, snapshot
@@ -79,6 +81,29 @@ def _load(args: argparse.Namespace) -> int:
     return 0
 
 
+def _safe(text: str) -> str:
+    """One printable line: each control or format character, newline too, as a Python escape."""
+    return "".join(
+        char.encode("unicode_escape").decode()
+        if unicodedata.category(char) in ("Cc", "Cf")
+        else char
+        for char in text
+    )
+
+
+def _show(statement: str) -> list[str]:
+    try:
+        tables = snapshot.tables_touched(statement)
+        changes = ", ".join(tables) if tables else "no table named in the text"
+    except Exception as exc:  # any failure is shown, and the list goes on
+        changes = f"cannot be listed: {exc}"
+    try:
+        body = pglast.prettify(statement)
+    except Exception:
+        body = statement  # not parseable: shown as stored
+    return [f"  changes: {changes}", *(f"    {line}" for line in body.split("\n"))]
+
+
 def _pending(conn: psycopg.Connection) -> int:
     rows = conn.execute(
         "SELECT sha256, kind, approved_by, statement FROM sda.approvals "
@@ -86,7 +111,9 @@ def _pending(conn: psycopg.Connection) -> int:
     ).fetchall()
     for sha, kind, by, statement in rows:
         state = f"approved by {by}" if by else "pending"
-        print(f"{sha}  {kind}  {state}  {statement}")
+        print(_safe(f"{sha}  {kind}  {state}"))
+        for line in _show(statement):
+            print(_safe(line))
     return 0
 
 

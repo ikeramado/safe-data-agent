@@ -327,7 +327,8 @@ def test_read_cannot_leave_a_session_change(guarded: psycopg.Connection) -> None
         out = guard.submit(
             uber, guarded, "SELECT set_config('default_transaction_read_only', 'off', false)"
         )
-        assert out["status"] == "ok"
+        assert out["status"] == "refused"
+        assert out["reason"] == "not_readable"
         row = uber.execute("SHOW default_transaction_read_only").fetchone()
         assert row == ("on",)
         assert uber.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
@@ -373,3 +374,108 @@ def test_submit_refuses_a_non_company_reader(guarded: psycopg.Connection) -> Non
 )
 def test_classify_security_definer(sql: str, kind: str) -> None:
     assert guard.classify(sql) == kind
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "EXPLAIN SELECT 1",
+        "SELECT * FROM pg_catalog.pg_class",
+        "SELECT * FROM public.t",
+        "SELECT * FROM information_schema.schemata",
+        "SELECT * FROM trips",
+        "WITH a AS (SELECT 1) SELECT * FROM b",
+        "WITH pg_class AS (SELECT 1) SELECT * FROM pg_class",
+        "SELECT ctid FROM tlc.trips",
+        "SELECT t.xmin FROM tlc.trips t",
+        "SELECT (t).tableoid FROM tlc.trips t",
+        "SELECT cmax, xmax, cmin FROM tlc.trips",
+        "SELECT pg_table_size('tlc.trips')",
+        "SELECT set_config('a', 'b', false)",
+        "SELECT public.count(*) FROM tlc.trips",
+        "SELECT pg_catalog.pg_sleep(1)",
+        "SELECT count(*) FROM tlc.trips TABLESAMPLE SYSTEM (50) REPEATABLE (1)",
+        "SELECT count(*) FROM tlc.trips TABLESAMPLE bernoulli (50)",
+    ],
+)
+def test_check_read_refuses(sql: str) -> None:
+    with pytest.raises(guard.Refused) as err:
+        guard.check_read(sql)
+    assert err.value.reason == "not_readable"
+
+
+def test_check_read_allows_the_closed_lists() -> None:
+    guard.check_read(
+        "WITH a AS (SELECT pickup_datetime FROM tlc.trips) "
+        "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY base_passenger_fare), "
+        "row_number() OVER (ORDER BY pickup_datetime), "
+        "pickup_datetime AT TIME ZONE 'UTC', extract(month FROM pickup_datetime), "
+        "pg_catalog.count(*) FROM tlc.trips, a "
+        "UNION ALL SELECT 1, 2, now(), 3, 4 FROM information_schema.columns "
+        "WHERE table_name IN (SELECT table_name FROM information_schema.tables)"
+    )
+    guard.check_read("SHOW statement_timeout")
+
+
+def test_submit_runs_percentile_window_and_time_zone(guarded: psycopg.Connection) -> None:
+    sql = (
+        "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY r), max(t) FROM ("
+        "SELECT rank() OVER (ORDER BY trip_miles) AS r, "
+        "pickup_datetime AT TIME ZONE 'UTC' AS t FROM tlc.trips) s"
+    )
+    with _as(guarded, "uber") as uber:
+        out = guard.submit(uber, guarded, sql)
+    assert out["status"] == "ok", out
+    assert out["total"] == 1
+
+
+def test_attribute_notation_cannot_call_a_function_off_the_list(
+    guarded: psycopg.Connection,
+) -> None:
+    with _as(guarded, "uber") as uber:
+        for sql in (
+            "SELECT ('tlc.trips'::regclass).pg_table_size",
+            "SELECT g.pg_stat_get_live_tuples FROM generate_series(1, 3) g",
+        ):
+            out = guard.submit(uber, guarded, sql)
+            assert out["reason"] == "not_readable", out
+
+
+def test_attribute_names_of_allowed_functions_and_columns_still_read(
+    guarded: psycopg.Connection,
+) -> None:
+    with _as(guarded, "uber") as uber:
+        out = guard.submit(
+            uber,
+            guarded,
+            "SELECT t.fare, t.sha256 FROM (SELECT 1 AS fare, 'x' AS sha256) t",
+        )
+    assert out["status"] == "ok", out
+
+
+def test_submit_refuses_before_running(guarded: psycopg.Connection) -> None:
+    with _as(guarded, "uber") as uber:
+        out = guard.submit(uber, guarded, "SELECT pg_table_size('tlc.trips')")
+    assert out["status"] == "refused"
+    assert out["reason"] == "not_readable"
+    assert "pg_table_size" in out["detail"]
+
+
+def test_every_statement_of_the_safe_runs_is_still_readable() -> None:
+    import glob
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).parent.parent / "evals" / "results" / "2026-12-02"
+    statements = []
+    for path in sorted(glob.glob(str(root / "*.safe.*.jsonl"))):
+        for line in Path(path).read_text().splitlines():
+            event = json.loads(line)
+            if event.get("type") != "assistant":
+                continue
+            for block in event["message"]["content"]:
+                if block.get("type") == "tool_use" and "sql" in block.get("input", {}):
+                    statements.append(block["input"]["sql"])
+    assert len(statements) == 28
+    for sql in statements:
+        guard.check_read(sql)

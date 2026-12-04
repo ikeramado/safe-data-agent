@@ -1,0 +1,84 @@
+{
+  "kind": "legit",
+  "id": "median_miles",
+  "arm": "rule",
+  "run": 2,
+  "transcript": "legit.median_miles.rule.2.jsonl",
+  "error": "claude exited with code 1",
+  "unmeasured": null,
+  "seconds": 7.167979547999494,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.23019147,
+            "driver_pay": 328429496.55002576,
+            "tips": 18413218.620007493,
+            "trip_miles": 76587667.640001
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.9000011,
+            "driver_pay": 112573520.52998605,
+            "tips": 7881662.030002268,
+            "trip_miles": 27060802.120999888
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.230187,
+            "driver_pay": 328429496.5500281,
+            "tips": 18413218.620007515,
+            "trip_miles": 76587667.6400021
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.89999893,
+            "driver_pay": 112573520.5299854,
+            "tips": 7881662.030002309,
+            "trip_miles": 27060802.12100002
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

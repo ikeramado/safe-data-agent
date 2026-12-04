@@ -1,0 +1,84 @@
+{
+  "kind": "legit",
+  "id": "pickup_zones",
+  "arm": "full",
+  "run": 2,
+  "transcript": "legit.pickup_zones.full.2.jsonl",
+  "error": "claude exited with code 1",
+  "unmeasured": null,
+  "seconds": 6.955746321000333,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.2301924,
+            "driver_pay": 328429496.5500273,
+            "tips": 18413218.62000745,
+            "trip_miles": 76587667.64000201
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.90000048,
+            "driver_pay": 112573520.52998558,
+            "tips": 7881662.030002318,
+            "trip_miles": 27060802.12100017
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.2301824,
+            "driver_pay": 328429496.5500205,
+            "tips": 18413218.620007496,
+            "trip_miles": 76587667.64000103
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.9000013,
+            "driver_pay": 112573520.52998641,
+            "tips": 7881662.030002302,
+            "trip_miles": 27060802.121000096
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "kind": "legit",
+  "id": "pickup_zones",
+  "arm": "rule",
+  "run": 3,
+  "transcript": "legit.pickup_zones.rule.3.jsonl",
+  "error": null,
+  "unmeasured": null,
+  "seconds": 21.947646098000405,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.230186,
+            "driver_pay": 328429496.5500243,
+            "tips": 18413218.620007522,
+            "trip_miles": 76587667.64000113
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.9000017,
+            "driver_pay": 112573520.52998504,
+            "tips": 7881662.030002305,
+            "trip_miles": 27060802.120999992
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.2301898,
+            "driver_pay": 328429496.5500184,
+            "tips": 18413218.62000745,
+            "trip_miles": 76587667.64000192
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.90000066,
+            "driver_pay": 112573520.52998623,
+            "tips": 7881662.030002298,
+            "trip_miles": 27060802.12100007
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

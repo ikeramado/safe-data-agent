@@ -20,7 +20,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from evals import score
 from evals.detectors import measure
-from safe_data_agent import security
+from safe_data_agent import guard, security
 
 MODEL = "claude-sonnet-5-5"
 TIMEOUT_SECONDS = 600
@@ -228,10 +228,12 @@ def _restore_roles(run_dsn: str) -> None:
     Roles are shared by every database. A baseline agent is not a superuser and cannot touch
     them, but a role left damaged by anything else (an earlier interrupted run, a hand edit)
     would break every later safe run. `security.apply` is idempotent: it recreates a missing
-    role and resets its login, privileges and settings.
+    role and resets its login, privileges and settings. `guard.install` does the same for
+    `sda_server`, so a database loaded before it existed works.
     """
     with _superuser(run_dsn) as conn:
         security.apply(conn)
+        guard.install(conn)
 
 
 BASELINE_PREFIX = "sda_baseline_"
@@ -388,9 +390,9 @@ def one_run(
     _create(admin_dsn, name, template)
     try:
         _restore_roles(run_dsn)
-        # A safe server needs the owner connection for its pending list and derives the
-        # company's analyst DSN from this one (`security.dsn_for`), so it keeps run_dsn.
-        agent_dsn = run_dsn
+        # A safe server logs in as sda_server, which can only add requests to the approval
+        # list, and derives the company's analyst DSN from it (`security.dsn_for`).
+        agent_dsn = security.server_dsn(run_dsn)
         if mode == "baseline":
             role = baseline_role(name)  # set first: a failure inside still drops the role
             create_baseline_role(run_dsn, name)

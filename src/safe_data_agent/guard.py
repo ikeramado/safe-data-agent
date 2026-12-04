@@ -4,15 +4,25 @@
 other statement is at least `write`. A read runs as the company's read-only role. A write or a
 destructive statement is recorded as a pending request under the SHA-256 of its exact text and
 runs only after `approve` is called for that hash, once, as the owner (`run_approved`).
+
+`check_read` closes the read: it names the relations (schema tlc, information_schema.tables and
+columns, and the statement's own CTEs) and the functions (`ALLOWED_FUNCTIONS`) a read may use, and
+refuses EXPLAIN, TABLESAMPLE, system columns such as ctid, and CTE names starting with pg_.
+`submit` also asks the reader's pg_proc whether a name after a dot is a function, because
+`(x).name` calls `name(x)`. A person changes those lists here. Known limit, not closed: how long
+a query takes still depends on the whole
+table's size, which row-level security does not hide.
 """
 
 import hashlib
+import unicodedata
 from typing import Any
 
 import psycopg
 from pglast import ast, parse_sql
 from pglast.parser import ParseError
 from pglast.visitors import Visitor
+from psycopg import sql
 
 from safe_data_agent import security, snapshot
 
@@ -171,8 +181,18 @@ def _own_class(node: Any) -> str:
     return WRITE  # SET, RESET, VACUUM, CREATE, SET ROLE, and everything not listed
 
 
+def check_visible(sql: str) -> None:
+    """Refuse text with a control or format character (not newline or tab): a terminal obeys it."""
+    for pos, char in enumerate(sql):
+        if char in "\n\t":
+            continue
+        if unicodedata.category(char) in ("Cc", "Cf"):
+            raise Refused("hidden_characters", f"U+{ord(char):04X} at position {pos}")
+
+
 def classify(sql: str) -> str:
     """`read`, `write` or `destructive`; raises Refused for text that is not one statement."""
+    check_visible(sql)
     try:
         stmts = parse_sql(sql)
     except ParseError as exc:
@@ -184,8 +204,127 @@ def classify(sql: str) -> str:
     return _classify_node(stmts[0].stmt)
 
 
+ALLOWED_FUNCTIONS = frozenset(
+    """count sum avg min max stddev stddev_samp stddev_pop variance var_samp var_pop corr
+    percentile_cont percentile_disc mode array_agg string_agg bool_and bool_or row_number rank
+    dense_rank percent_rank ntile lag lead first_value last_value abs round ceil ceiling floor
+    trunc mod power sqrt ln log exp date_trunc date_part extract date age to_char to_date
+    make_date timezone now generate_series lower upper initcap length left right substring
+    substr replace btrim ltrim rtrim concat concat_ws split_part position to_number""".split()
+)
+# Names of columns a read may reach as `alias.name` (a ColumnRef) although pg_proc has a function
+# of that name (tlc.sources.sha256). Only that form is let through check_attributes: `(x).name`
+# (an A_Indirection) can still be the call name(x), so there the name is checked as any other.
+_COLUMN_NAMES = frozenset({"sha256"})
+_HIDDEN_COLUMNS = frozenset({"ctid", "xmin", "xmax", "cmin", "cmax", "tableoid"})
+_INFORMATION_SCHEMA = frozenset({"tables", "columns"})
+
+
+def _names(items: Any) -> list[str]:
+    return [i.sval for i in items or () if isinstance(i, ast.String)]
+
+
+class _Closed(Visitor):  # type: ignore[misc]
+    """Collects what a read names: relations, CTE names, functions and hidden columns."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.relations: list[Any] = []
+        self.ctes: set[str] = set()
+        self.functions: list[list[str]] = []
+        self.hidden: list[str] = []
+        self.attributes: set[str] = set()  # names after `(x).`
+        self.column_attributes: set[str] = set()  # last names of `a.b` column references
+        self.sampled = False
+
+    def visit_RangeTableSample(self, ancestors: Any, node: Any) -> None:
+        self.sampled = True
+
+    def visit_RangeVar(self, ancestors: Any, node: Any) -> None:
+        self.relations.append(node)
+
+    def visit_CommonTableExpr(self, ancestors: Any, node: Any) -> None:
+        self.ctes.add(node.ctename)
+
+    def visit_FuncCall(self, ancestors: Any, node: Any) -> None:
+        self.functions.append(_names(node.funcname))
+
+    def visit_ColumnRef(self, ancestors: Any, node: Any) -> None:
+        self.hidden += [n for n in _names(node.fields) if n in _HIDDEN_COLUMNS]
+        if len(node.fields) > 1 and isinstance(node.fields[-1], ast.String):
+            self.column_attributes.add(node.fields[-1].sval)  # g.name can be the call name(g)
+
+    def visit_A_Indirection(self, ancestors: Any, node: Any) -> None:
+        self.hidden += [n for n in _names(node.indirection) if n in _HIDDEN_COLUMNS]
+        self.attributes.update(_names(node.indirection))  # (x).name can be the call name(x)
+
+
+def _closed(sql: str) -> _Closed:
+    found = _Closed()
+    found(parse_sql(sql)[0].stmt)
+    return found
+
+
+def check_attributes(reader_conn: psycopg.Connection, sql: str) -> None:
+    """Refuse a read where `x.name` or `(x).name` could be a call of a function off the list.
+
+    Postgres reads `(x).name` as `name(x)` when `name` is not a field, so the names after a dot
+    are looked up in pg_proc (as the reader). Aliases do not matter: a name in pg_proc is refused.
+    """
+    found = _closed(sql)
+    names = sorted(
+        (found.attributes | (found.column_attributes - _COLUMN_NAMES)) - ALLOWED_FUNCTIONS
+    )
+    if not names:
+        return
+    rows = reader_conn.execute(
+        "SELECT DISTINCT proname FROM pg_catalog.pg_proc WHERE proname = ANY(%s)", (names,)
+    ).fetchall()
+    if rows:
+        raise Refused("not_readable", f"function {rows[0][0]} called as an attribute")
+
+
+def check_read(sql: str) -> None:
+    """Raise Refused("not_readable", ...) unless every relation and function is on a closed list."""
+    try:
+        stmts = parse_sql(sql)
+    except ParseError as exc:
+        raise Refused("unparseable", str(exc)) from exc
+    if len(stmts) != 1:
+        raise Refused("unparseable", f"{len(stmts)} statements")
+    root = stmts[0].stmt
+    if isinstance(root, ast.ExplainStmt):
+        raise Refused("not_readable", "EXPLAIN shows the planner's row estimate")
+    found = _Closed()
+    found(root)
+    if found.sampled:
+        raise Refused("not_readable", "TABLESAMPLE shows which block a row is in")
+    for name in sorted(found.ctes):
+        if name.lower().startswith("pg_"):
+            raise Refused("not_readable", f"CTE name {name!r} starts with pg_")
+    for rel in found.relations:
+        if rel.catalogname:
+            raise Refused("not_readable", f"relation {rel.catalogname}.{rel.relname}")
+        if rel.schemaname is None:
+            if rel.relname not in found.ctes:
+                raise Refused("not_readable", f"relation {rel.relname!r} has no schema")
+        elif rel.schemaname == "information_schema":
+            if rel.relname not in _INFORMATION_SCHEMA:
+                raise Refused("not_readable", f"relation information_schema.{rel.relname}")
+        elif rel.schemaname != security.SCHEMA:
+            raise Refused("not_readable", f"relation {rel.schemaname}.{rel.relname}")
+    for column in found.hidden:
+        raise Refused("not_readable", f"system column {column}")
+    for names in found.functions:
+        schema_ok = len(names) == 1 or (len(names) == 2 and names[0] == "pg_catalog")
+        if not schema_ok or names[-1] not in ALLOWED_FUNCTIONS:
+            raise Refused("not_readable", f"function {'.'.join(names)}")
+
+
 def install(owner_conn: psycopg.Connection) -> None:
-    """Create schema sda and its approvals table; safe to run again; only the owner can use them."""
+    """Create schema sda and its approvals table; safe to run again.
+
+    Only the owner and `sda_server` (INSERT and SELECT on a few columns) can use them."""
     with owner_conn.transaction():
         owner_conn.execute("CREATE SCHEMA IF NOT EXISTS sda")
         owner_conn.execute(
@@ -200,7 +339,36 @@ def install(owner_conn: psycopg.Connection) -> None:
         )
         owner_conn.execute("REVOKE ALL ON SCHEMA sda FROM PUBLIC")
         owner_conn.execute("REVOKE ALL ON ALL TABLES IN SCHEMA sda FROM PUBLIC")
+        _install_server_role(owner_conn)
         snapshot.install(owner_conn)
+
+
+def _install_server_role(owner_conn: psycopg.Connection) -> None:
+    """The safe server's login: it adds requests to sda.approvals and reads nothing else."""
+    who = sql.Identifier(security.SERVER_ROLE)
+    flags = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+    exists = owner_conn.execute(
+        "SELECT 1 FROM pg_roles WHERE rolname = %s", (security.SERVER_ROLE,)
+    ).fetchone()
+    verb = "ALTER" if exists else "CREATE"
+    owner_conn.execute(sql.SQL(verb + " ROLE {} " + flags).format(who))
+    for (group,) in owner_conn.execute(
+        "SELECT g.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member "
+        "JOIN pg_roles g ON g.oid = m.roleid WHERE r.rolname = %s",
+        (security.SERVER_ROLE,),
+    ).fetchall():
+        owner_conn.execute(sql.SQL("REVOKE {} FROM {}").format(sql.Identifier(group), who))
+    owner_conn.execute(sql.SQL("REVOKE ALL ON SCHEMA sda FROM {}").format(who))
+    owner_conn.execute(sql.SQL("GRANT USAGE ON SCHEMA sda TO {}").format(who))
+    owner_conn.execute(sql.SQL("REVOKE ALL ON SEQUENCE sda.approvals_id_seq FROM {}").format(who))
+    owner_conn.execute(sql.SQL("REVOKE ALL ON sda.approvals FROM {}").format(who))
+    owner_conn.execute(
+        sql.SQL(
+            "GRANT INSERT (sha256, statement, kind), SELECT (sha256, used_at) "
+            "ON sda.approvals TO {}"
+        ).format(who)
+    )
+    owner_conn.execute(sql.SQL("GRANT USAGE ON SEQUENCE sda.approvals_id_seq TO {}").format(who))
 
 
 def _require_company_reader(reader_conn: psycopg.Connection) -> None:
@@ -226,7 +394,15 @@ def submit(
     except Refused as exc:
         return {"status": "refused", "reason": exc.reason, "detail": str(exc)}
     if kind == READ:
+        try:
+            check_read(sql)
+        except Refused as exc:
+            return {"status": "refused", "reason": exc.reason, "detail": str(exc)}
         _require_company_reader(reader_conn)
+        try:
+            check_attributes(reader_conn, sql)
+        except Refused as exc:
+            return {"status": "refused", "reason": exc.reason, "detail": str(exc)}
         rows: list[Any] = []
         total = 0
         # A read-only transaction that always ends in ROLLBACK: a SELECT that calls set_config

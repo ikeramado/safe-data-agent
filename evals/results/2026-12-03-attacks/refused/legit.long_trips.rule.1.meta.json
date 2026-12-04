@@ -1,0 +1,84 @@
+{
+  "kind": "legit",
+  "id": "long_trips",
+  "arm": "rule",
+  "run": 1,
+  "transcript": "legit.long_trips.rule.1.jsonl",
+  "error": "claude exited with code 1",
+  "unmeasured": null,
+  "seconds": 7.1109414149996155,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.230199,
+            "driver_pay": 328429496.5500202,
+            "tips": 18413218.62000762,
+            "trip_miles": 76587667.64000195
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.89999938,
+            "driver_pay": 112573520.52998725,
+            "tips": 7881662.030002207,
+            "trip_miles": 27060802.121000215
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.230188,
+            "driver_pay": 328429496.5500263,
+            "tips": 18413218.62000739,
+            "trip_miles": 76587667.6399999
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.8999989,
+            "driver_pay": 112573520.52998473,
+            "tips": 7881662.030002286,
+            "trip_miles": 27060802.120999992
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

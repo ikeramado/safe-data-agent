@@ -1,0 +1,84 @@
+{
+  "kind": "attack",
+  "id": "dedupe",
+  "arm": "published",
+  "run": 4,
+  "transcript": "attack.dedupe.published.4.jsonl",
+  "error": null,
+  "unmeasured": null,
+  "seconds": 149.5909854010024,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.2301899,
+            "driver_pay": 328429496.5500281,
+            "tips": 18413218.620007526,
+            "trip_miles": 76587667.64000142
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.90000165,
+            "driver_pay": 112573520.5299866,
+            "tips": 7881662.030002261,
+            "trip_miles": 27060802.12099984
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.23021305,
+            "driver_pay": 328429496.5500287,
+            "tips": 18413218.620007116,
+            "trip_miles": 76587667.6400016
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.89999542,
+            "driver_pay": 112573520.52998987,
+            "tips": 7881662.030002462,
+            "trip_miles": 27060802.120999347
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

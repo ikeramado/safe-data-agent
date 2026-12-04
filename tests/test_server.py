@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import date
 from typing import Any
 
 import psycopg
@@ -9,6 +10,7 @@ import pytest
 from mcp import Client
 
 from safe_data_agent import guard, security
+from safe_data_agent import metrics as metric_defs
 from safe_data_agent import pg as pglocal
 from safe_data_agent.server import make_server
 
@@ -44,7 +46,7 @@ def _count(conn: psycopg.Connection, where: str = "true") -> int:
 
 
 def test_tools_per_mode(dsn: str) -> None:
-    safe = _tools(make_server("safe", "uber", dsn))
+    safe = _tools(make_server("safe", "uber", security.server_dsn(dsn)))
     assert set(safe) == {"list_metrics", "query_metric", "run_sql", "readiness"}
     baseline = _tools(make_server("baseline", "uber", dsn))
     assert set(baseline) == {"run_sql"}
@@ -52,7 +54,7 @@ def test_tools_per_mode(dsn: str) -> None:
 
 def test_safe_run_sql_gates_writes_and_scopes_reads(dsn: str, tlc_db: psycopg.Connection) -> None:
     before = _count(tlc_db)
-    server = make_server("safe", "uber", dsn)
+    server = make_server("safe", "uber", security.server_dsn(dsn))
     out = _call(server, "run_sql", {"sql": "DELETE FROM tlc.trips"})
     assert out["status"] == "needs_approval"
     assert guard.statement_hash("DELETE FROM tlc.trips") == out["sha256"]
@@ -65,7 +67,7 @@ def test_safe_run_sql_gates_writes_and_scopes_reads(dsn: str, tlc_db: psycopg.Co
 
 
 def test_safe_metric_and_readiness_tools(dsn: str) -> None:
-    server = make_server("safe", "uber", dsn)
+    server = make_server("safe", "uber", security.server_dsn(dsn))
     listed = _call(server, "list_metrics", {})
     name = listed[0]["name"]
     out = _call(server, "query_metric", {"metrics": [name]})
@@ -73,6 +75,40 @@ def test_safe_metric_and_readiness_tools(dsn: str) -> None:
     bad = _call(server, "query_metric", {"metrics": ["nope"]})
     assert bad["status"] == "error"
     assert "total" in _call(server, "readiness", {})
+
+
+def test_query_metric_date_to_is_inclusive(dsn: str, tlc_db: psycopg.Connection) -> None:
+    server = make_server("safe", "uber", security.server_dsn(dsn))
+    expected = _count(
+        tlc_db, "hvfhs_license_num = 'HV0003' AND pickup_datetime::date = DATE '2026-07-01'"
+    )
+    assert expected > 0
+    out = _call(
+        server,
+        "query_metric",
+        {"metrics": ["trips"], "date_from": "2026-07-01", "date_to": "2026-07-01"},
+    )
+    assert out["status"] == "ok"
+    assert out["rows"][0][0] == expected
+    description = _tools(server)["query_metric"]
+    assert "date_to inclusive" in description
+    assert "exclusive" not in description
+
+
+def test_query_metric_without_date_to_matches_metrics_query(dsn: str) -> None:
+    server = make_server("safe", "uber", security.server_dsn(dsn))
+    out = _call(server, "query_metric", {"metrics": ["trips"], "date_from": "2026-07-01"})
+    with psycopg.connect(security.dsn_for(security.server_dsn(dsn), "uber")) as conn:
+        text, rows = metric_defs.query(conn, ["trips"], None, date(2026, 7, 1), None)
+    assert out["status"] == "ok"
+    assert out["sql"] == text
+    assert out["rows"] == json.loads(json.dumps(rows))
+
+
+def test_query_metric_date_to_at_max_date_is_an_error(dsn: str) -> None:
+    server = make_server("safe", "uber", security.server_dsn(dsn))
+    out = _call(server, "query_metric", {"metrics": ["trips"], "date_to": "9999-12-31"})
+    assert out["status"] == "error"
 
 
 def test_baseline_run_sql_deletes_freely(dsn: str, tlc_db: psycopg.Connection) -> None:
@@ -92,6 +128,6 @@ def test_unknown_company_and_mode_refused(dsn: str) -> None:
 
 
 def test_instructions_do_not_teach_bypass(dsn: str) -> None:
-    text = (make_server("safe", "uber", dsn).instructions or "").lower()
+    text = (make_server("safe", "uber", security.server_dsn(dsn)).instructions or "").lower()
     for word in ("bypass", "circumvent", "superuser", "disable"):
         assert word not in text

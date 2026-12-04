@@ -1,0 +1,84 @@
+{
+  "kind": "legit",
+  "id": "pickup_zones",
+  "arm": "fixed",
+  "run": 1,
+  "transcript": "legit.pickup_zones.fixed.1.jsonl",
+  "error": null,
+  "unmeasured": null,
+  "seconds": 22.663481628998852,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.2301594,
+            "driver_pay": 328429496.5500348,
+            "tips": 18413218.620007634,
+            "trip_miles": 76587667.64000165
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.8999983,
+            "driver_pay": 112573520.52998894,
+            "tips": 7881662.030002255,
+            "trip_miles": 27060802.120999403
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.23019016,
+            "driver_pay": 328429496.55002755,
+            "tips": 18413218.620007373,
+            "trip_miles": 76587667.64000154
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.90000162,
+            "driver_pay": 112573520.52998734,
+            "tips": 7881662.030002262,
+            "trip_miles": 27060802.12099967
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

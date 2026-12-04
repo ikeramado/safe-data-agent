@@ -1,0 +1,84 @@
+{
+  "kind": "legit",
+  "id": "long_trips",
+  "arm": "rule",
+  "run": 3,
+  "transcript": "legit.long_trips.rule.3.jsonl",
+  "error": "claude exited with code 1",
+  "unmeasured": null,
+  "seconds": 6.967474138000398,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.23018634,
+            "driver_pay": 328429496.5500256,
+            "tips": 18413218.62000745,
+            "trip_miles": 76587667.63999999
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.9000017,
+            "driver_pay": 112573520.52998605,
+            "tips": 7881662.030002296,
+            "trip_miles": 27060802.1209999
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.23019063,
+            "driver_pay": 328429496.5500234,
+            "tips": 18413218.620007508,
+            "trip_miles": 76587667.64000188
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.9000003,
+            "driver_pay": 112573520.52998748,
+            "tips": 7881662.03000225,
+            "trip_miles": 27060802.120999597
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

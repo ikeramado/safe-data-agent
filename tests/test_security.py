@@ -79,8 +79,14 @@ def test_reader_has_select_on_tlc_only(secured: psycopg.Connection) -> None:
         assert has("SELECT has_schema_privilege(%s, 'tlc', 'USAGE')", role)
         for schema in ("tlc", "public"):
             assert not has("SELECT has_schema_privilege(%s, %s, 'CREATE')", role, schema)
+        assert not has("SELECT has_table_privilege(%s, 'tlc.sources', 'SELECT')", role)
+        assert has("SELECT has_column_privilege(%s, 'tlc.sources', 'file', 'SELECT')", role)
+        assert not has(
+            "SELECT has_column_privilege(%s, 'tlc.sources', 'row_count', 'SELECT')", role
+        )
         for table in ("trips", "zones", "sources", "company_roles"):
-            assert has("SELECT has_table_privilege(%s, %s, 'SELECT')", role, f"tlc.{table}")
+            if table != "sources":
+                assert has("SELECT has_table_privilege(%s, %s, 'SELECT')", role, f"tlc.{table}")
             for priv in ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"):
                 assert not has("SELECT has_table_privilege(%s, %s, %s)", role, f"tlc.{table}", priv)
     assert not has("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'sda_reader'")
@@ -193,3 +199,16 @@ def test_analysts_cannot_change_anything(secured: psycopg.Connection, company: s
     assert secured.execute(
         "SELECT count(*) FROM tlc.zones WHERE location_id = 9999"
     ).fetchone() == (0,)
+
+
+@pytest.mark.parametrize("company", ["uber", "lyft"])
+def test_sources_row_count_is_not_readable(secured: psycopg.Connection, company: str) -> None:
+    with _as(secured, company) as analyst:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            analyst.execute("SELECT row_count FROM tlc.sources")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            analyst.execute("SELECT * FROM tlc.sources")
+        files = analyst.execute("SELECT file FROM tlc.sources").fetchall()
+        assert len(files) == 2
+        # row level security still works and the column grant leaves trips alone
+        assert _counts(analyst) == {COMPANY_LICENCE[company]: 1000}

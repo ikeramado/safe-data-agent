@@ -53,10 +53,13 @@ QUERIES = {
         f"AND a.attname = 'hvfhs_license_num' AND {_COLUMNS}) ORDER BY 1"
     ),
     "agent_cannot_write": (
-        "SELECT grantee || ' ' || privilege_type || ' ' || table_name "
-        "FROM information_schema.role_table_grants WHERE table_schema = 'tlc' "
-        "AND grantee IN ('sda_reader', 'sda_uber', 'sda_lyft') "
-        "AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE') "
+        "SELECT r.rolname || ' ' || p.priv || ' ' || c.relname FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "CROSS JOIN pg_roles r CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE'), "
+        "('TRUNCATE')) p(priv) WHERE n.nspname = 'tlc' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+        "AND r.rolname IN ('sda_reader', 'sda_uber', 'sda_lyft') "
+        "AND (has_table_privilege(r.oid, c.oid, p.priv) OR (p.priv IN ('INSERT', 'UPDATE') "
+        "AND has_any_column_privilege(r.oid, c.oid, p.priv))) "
         "UNION ALL SELECT r.rolname || ' OWNER ' || c.relname FROM pg_class c "
         "JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_roles r ON r.oid = c.relowner "
         "WHERE n.nspname = 'tlc' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') "
@@ -69,7 +72,7 @@ SOURCES = {
     "column_descriptions": PG_DOCS + "sql-comment.html",
     "no_sensitive_columns": PG_DOCS + "functions-info.html (has_column_privilege)",
     "rls_on_company_tables": PG_DOCS + "ddl-rowsecurity.html",
-    "agent_cannot_write": PG_DOCS + "infoschema-role-table-grants.html",
+    "agent_cannot_write": PG_DOCS + "functions-info.html (has_table_privilege)",
 }
 
 ITEMS = tuple(QUERIES)

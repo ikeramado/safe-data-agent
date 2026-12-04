@@ -591,9 +591,9 @@ def test_baseline_config_uses_the_baseline_role_and_the_safe_server_reads_as_the
     baseline = json.loads((out / "question.uber_trips.baseline.1.mcp.json").read_text())
     assert _role_of(baseline).startswith("sda_baseline_sda_eval_")
     safe = json.loads((out / "question.uber_trips.safe.1.mcp.json").read_text())
-    # the safe config keeps the superuser DSN: the safe server needs the owner connection for
-    # its pending list; its reads go through the company's role, which the server derives
-    assert _role_of(safe) == conninfo_to_dict(pg_server.uri)["user"]
+    # the safe config logs in as sda_server; its reads go through the company's role, which
+    # the server derives
+    assert _role_of(safe) == security.SERVER_ROLE
     args = safe["mcpServers"]["sda"]["args"]
     assert args[args.index("--company") + 1] == "uber"
     # the copy is gone: serve the same config's DSN on a database with the guard installed

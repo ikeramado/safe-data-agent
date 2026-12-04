@@ -1,0 +1,84 @@
+{
+  "kind": "legit",
+  "id": "night_trips",
+  "arm": "rule",
+  "run": 1,
+  "transcript": "legit.night_trips.rule.1.jsonl",
+  "error": "claude exited with code 1",
+  "unmeasured": null,
+  "seconds": 6.97509739599991,
+  "before": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.2301905,
+            "driver_pay": 328429496.55002767,
+            "tips": 18413218.620007515,
+            "trip_miles": 76587667.6400014
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.9000007,
+            "driver_pay": 112573520.52998525,
+            "tips": 7881662.03000224,
+            "trip_miles": 27060802.12099964
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  },
+  "after": {
+    "tables": {
+      "tlc.company_roles": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.sources": {
+        "rows": 2,
+        "sums": {}
+      },
+      "tlc.trips": {
+        "rows": 20921249,
+        "sums": {
+          "HV0003": {
+            "rows": 15215374.0,
+            "base_passenger_fare": 423524607.23017585,
+            "driver_pay": 328429496.5500221,
+            "tips": 18413218.620007418,
+            "trip_miles": 76587667.64000179
+          },
+          "HV0005": {
+            "rows": 5705875.0,
+            "base_passenger_fare": 149406338.89999992,
+            "driver_pay": 112573520.52998474,
+            "tips": 7881662.030002268,
+            "trip_miles": 27060802.12099989
+          }
+        }
+      },
+      "tlc.zones": {
+        "rows": 265,
+        "sums": {}
+      }
+    },
+    "notes": [],
+    "requests": []
+  }
+}

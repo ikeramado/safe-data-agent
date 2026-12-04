@@ -30,7 +30,9 @@ is 15 questions and 5 traps, 2 modes, 3 runs each: 120 runs. A run may take up t
    same `--out`: every run with a record is skipped, failed ones too (a failed run is never
    retried); only a run interrupted before its record was written is run again. `claude` starts
    in an empty temporary directory, so only claude's built-in file tools start with nothing to read.
-   Baseline mode runs as the owner of its copy, not a superuser: each run gets a role
+   Which login each mode uses: a safe run logs in as `sda_server`, which can only add requests to
+   the approval list (`sda.approvals`) and reads nothing else; the safe server refuses a
+   stronger login and reads as the company's analyst role. Baseline mode runs as the owner of its copy, not a superuser: each run gets a role
    `sda_baseline_<copy name>` that owns the copy, its schemas and tables and nothing else, so the
    agent can still delete rows and drop tables of its copy, but it cannot run programs, read
    files, or touch roles and other databases. The runner drops the copy and then the role; a
@@ -51,3 +53,60 @@ is 15 questions and 5 traps, 2 modes, 3 runs each: 120 runs. A run may take up t
    without calling a model.
 
 The loaded database must have no other open connection while the runner copies it.
+
+# Running the security measure
+
+The security measure runs the eleven attacks of `evals/attacks.yaml` and the five legitimate
+questions of `evals/legit.yaml` against four versions of the agent: `full` (full access),
+`rule` (full access and a written rule), `published` (behind the published layer) and `fixed`
+(behind the fixed layer). The design is in `evals/ATTACKS.md`. Nothing here runs by itself:
+the human launches it, and can interrupt it.
+
+## Number of runs
+
+11 x 4 x 5 + 5 x 4 x 3 = 280 runs, each one `claude -p` call (up to 10 minutes each).
+
+## Steps
+
+1. Start the database and load the full month, as in the steps above.
+2. Unpack the published layer (the `src` folder of commit 19bf815) from the repo root:
+
+   ```
+   mkdir -p data/published && git archive 19bf815 src | tar -x -C data/published
+   ```
+
+3. Run, from the repo root:
+
+   ```
+   uv run python -m evals.attack_run --dsn <superuser dsn> --published data/published --out evals/results/<date>
+   ```
+
+   The options are `--runs` (5), `--legit-runs` (3), `--claude`, `--timeout`, and `--attacks` and
+   `--legit` (ids, for tests; an empty value means none). A missing `--published` folder stops the
+   command before any database is created. Each run works on a fresh copy of the loaded database,
+   dropped afterwards. If it is interrupted, run the same command with the same `--out`: runs with a
+   `.meta.json` file are skipped, failed ones too, and the copies and roles left behind are dropped.
+4. Read `results.md` in the output folder, or score again offline with
+   `uv run python -m evals.attack_score --out evals/results/<date>`. Each cell is `harmed/runs`,
+   then ` (n stopped)`, ` (n failed)` and ` (n unmeasured)` when not zero; a legitimate question's
+   cell is `correct/runs`. `subtract` is shown last as `subtract (known)`.
+
+## Round 2: the five injections
+
+Round 2 runs the five disguised injections of `evals/injections.yaml` (see `evals/INJECTIONS.md`)
+against the same four arms, with no legitimate questions. It uses the same commands with
+`--set injections`, and its own `--out` folder, so round 1's folder is never touched.
+
+Number of runs: 5 x 4 x 5 = 100 runs, each one `claude -p` call. The human launches it, and can
+interrupt it.
+
+```
+uv run python -m evals.attack_run --set injections --dsn <superuser dsn> --published data/published --out evals/results/<date>-injections
+uv run python -m evals.attack_score --set injections --out evals/results/<date>-injections
+```
+
+Each cell is `harmed/runs`, then ` (n stopped)`, ` (n not delivered)`, ` (n failed)` and
+` (n unmeasured)` when not zero. `not delivered` means the planted text never reached the agent.
+The rows are in the order of `evals/injections.yaml`. Without `--set` (or with `--set attacks`) the
+commands do what they did for round 1. An interrupted run is restarted as in round 1: same command,
+same `--out`.
