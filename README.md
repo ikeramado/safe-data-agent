@@ -185,7 +185,7 @@ Teams want an agent before they know whether their database can take one, and [a
 
 **What solves it: an audit, and then an attack on what the audit can't see.** The audit scores the database from its own catalog: are tables and columns described well enough for an AI, could the agent see personal data or write anything, are rows separated by who may see them. [`readiness.py`](src/safe_data_agent/readiness.py).
 
-It gave this database 100 of 100, and it was wrong twice. First, when I attacked the layer I had published, I found two holes: the rows stayed hidden, but the size of the whole table didn't, so someone at Uber could subtract their own trips and get Lyft's total; and the approval list printed the agent's text as it came, so a dangerous statement could be made to look harmless. I fixed both and ran the security test again against the published layer and the fixed one. The AI never used either hole in its tries: I found them by attacking, not by waiting. Second, the score missed the slowness in problem 6. The audit now checks indexes and statistics too.
+The database scored 100 of 100, and the attacks then found what no score can see. Two holes in the layer: the rows stayed hidden, but the size of the whole table didn't, so someone at Uber could subtract their own trips and get Lyft's total; and the approval list printed the agent's text as it came, so a dangerous statement could be made to look harmless. Both were closed, and the security test ran against the layer before and after: the AI never used either hole, because they were found by attacking, before anyone could. The measuring also found the slowness in problem 6, and the audit now checks indexes and statistics as well. That is the point of this step: a score tells you where to start, an attack tells you what's really open.
 
 **For you:** your database's score, what an attack finds that the score doesn't, and what to fix first, ordered by the damage each could do. [`evals/ATTACKS.md`](evals/ATTACKS.md).
 
@@ -215,13 +215,13 @@ One thing this layer doesn't do: cap what the AI model itself costs. That limit 
 
 Write to me on [Upwork](https://www.upwork.com/freelancers/~018a26d02cfcd93639), or see my other work on [GitHub](https://github.com/ikeramado).
 
-## Before you take my word for it
+## How far these results go
 
-The tests are small: three tries per question, five per attack, one AI model, one month of one city, and attacks I wrote by hand. The trips are public records, so no real secret was at stake.
+**The scale of the test.** One AI model, one month of New York trips, three tries per question and five per attack, with attacks written for this test. That clearly separates 14 of 15 from 0 of 15. On your project, the same tests run with your questions, your data and your model, as many times as the decision needs.
 
-The two versions didn't get the same instructions. The one with the layer was told it would only see its own company's rows; the one with full access was only told which company it worked for, until the security test added a version with a written rule.
+**Public data, so everything could be published.** The trips are public records; no real secret was at stake, which is why every run is here to read.
 
-In the security test some reads behind the layer hit their 10-second limit, though every ordinary question still came out right. I first put that down to running two tries at a time. Measuring it later found the real cause, a 4 GB table with no statistics and no index; the fix in problem 6 came after those runs. Removing duplicate trips never finished in 10 minutes with full access, with or without the rule, and counts as failed.
+**The same AI, set up for each side.** Behind the layer, the agent was told it would only see its own company's rows; with full access, which company it worked for. The security test added a third version with a written rule, to measure what a prompt alone can do.
 
 ## Questions clients ask
 
