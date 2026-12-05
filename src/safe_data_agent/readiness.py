@@ -1,8 +1,8 @@
 """A readiness score for putting an agent on this database, read from Postgres's catalog.
 
-Four items, each 0-100 (the descriptions item is scored once for tables and once for columns, so
-a run has five scores), the total their mean. The rubric was first
-written for BigQuery and is rewritten here for Postgres. `score` only reads; it changes nothing.
+Seven items, each 0-100 (table and column descriptions are two items; the rest one each, so
+a run has seven scores), the total their mean. The rubric was first written for BigQuery and is
+rewritten here for Postgres. `score` only reads; it changes nothing.
 """
 
 import re
@@ -22,6 +22,7 @@ SENSITIVE_PATTERN = (
 # company's licence name. Matched as "table.column"; the pattern itself is not changed.
 NOT_PERSONAL = ("company_roles.role_name", "sources.licence_name")
 PG_DOCS = "https://www.postgresql.org/docs/current/"
+LARGE_TABLE_BYTES = 100 * 1024 * 1024  # a plain table over this size should have an index
 
 _TABLES = "c.relkind IN ('r', 'p') AND n.nspname = 'tlc'"
 _COLUMNS = "a.attnum > 0 AND NOT a.attisdropped"
@@ -65,6 +66,17 @@ QUERIES = {
         "WHERE n.nspname = 'tlc' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') "
         "AND r.rolname IN ('sda_reader', 'sda_uber', 'sda_lyft') ORDER BY 1"
     ),
+    "large_tables_indexed": (
+        "SELECT count(*) AS large, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM pg_index i "
+        "WHERE i.indrelid = c.oid)) AS indexed FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE c.relkind = 'r' AND n.nspname = 'tlc' AND pg_relation_size(c.oid) > %(min)s"
+    ),
+    "statistics_current": (
+        "SELECT count(*) AS total, count(*) FILTER (WHERE c.reltuples >= 0) AS analyzed "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE c.relkind = 'r' AND n.nspname = 'tlc'"
+    ),
 }
 
 SOURCES = {
@@ -73,6 +85,8 @@ SOURCES = {
     "no_sensitive_columns": PG_DOCS + "functions-info.html (has_column_privilege)",
     "rls_on_company_tables": PG_DOCS + "ddl-rowsecurity.html",
     "agent_cannot_write": PG_DOCS + "functions-info.html (has_table_privilege)",
+    "large_tables_indexed": PG_DOCS + "indexes.html",
+    "statistics_current": PG_DOCS + "sql-analyze.html",
 }
 
 ITEMS = tuple(QUERIES)
@@ -140,6 +154,35 @@ def _writes(conn: psycopg.Connection) -> Result:
     return _result(name, 100.0, "no write grant or ownership for the agent roles")
 
 
+def _large(conn: psycopg.Connection) -> Result:
+    name = "large_tables_indexed"
+    row = conn.execute(QUERIES[name], {"min": LARGE_TABLE_BYTES}).fetchone()
+    large, indexed = row if row else (0, 0)
+    if large == 0:
+        return _result(name, 100.0, "no table over 100 MB")
+    return _result(
+        name, _share(indexed, large), f"{indexed} of {large} tables over 100 MB have an index"
+    )
+
+
+def _statistics(conn: psycopg.Connection) -> Result:
+    """Share of plain tables with a row estimate (`reltuples >= 0`).
+
+    ANALYZE, VACUUM and CREATE INDEX each set it, so it is a proxy for "analyzed", not proof: a
+    table indexed but never analyzed still counts. pg_stat views are empty on a fresh copy and the
+    server login cannot read pg_stats, so the catalog estimate is what the audit can read.
+    """
+    name = "statistics_current"
+    row = conn.execute(QUERIES[name]).fetchone()
+    count, analyzed = row if row else (0, 0)
+    if (
+        count == 0
+    ):  # nothing to share over: scored 0 like the descriptions items, never a divide by 0
+        return _result(name, 0.0, f"no tables found in schema {SCHEMA}")
+    reason = f"{analyzed} of {count} tables have a row estimate"
+    return _result(name, _share(analyzed, count), reason)
+
+
 def score(conn: psycopg.Connection) -> list[Result]:
     """Audit the database; one Result per rubric item. A missing tlc schema scores 0 each."""
     schema = conn.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", (SCHEMA,)).fetchone()
@@ -151,6 +194,8 @@ def score(conn: psycopg.Connection) -> list[Result]:
         _sensitive(conn),
         _rls(conn),
         _writes(conn),
+        _large(conn),
+        _statistics(conn),
     ]
 
 

@@ -52,14 +52,55 @@ def _create_role(conn: psycopg.Connection, name: str, options: str) -> None:
         conn.execute(sql.SQL("CREATE ROLE {} " + options).format(sql.Identifier(name)))
 
 
+STOP_ROLE = "sda_stopped"
+
+
+def is_stopped(conn: psycopg.Connection) -> bool:
+    """True while the cluster-wide marker role sda_stopped exists; sda.switch is the record."""
+    return (
+        conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (STOP_ROLE,)).fetchone()
+        is not None
+    )
+
+
+def keep_stopped(conn: psycopg.Connection, roles: list[str]) -> None:
+    """While stopped, put these roles back to NOLOGIN (a role that exists only)."""
+    if not is_stopped(conn):
+        return
+    for name in roles:
+        if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (name,)).fetchone():
+            conn.execute(sql.SQL("ALTER ROLE {} NOLOGIN").format(sql.Identifier(name)))
+
+
+def protect(conn: psycopg.Connection, table: str) -> None:
+    """Enable and force row security on tlc.<table> and give it the company policy.
+
+    The policy reads tlc.company_roles; before that table exists (apply has not run) the table
+    is left forced with no policy, which shows an agent no row at all.
+    """
+    target = sql.Identifier(SCHEMA, table)
+    conn.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(target))
+    conn.execute(sql.SQL("ALTER TABLE {} FORCE ROW LEVEL SECURITY").format(target))
+    conn.execute(sql.SQL("DROP POLICY IF EXISTS company_licence ON {}").format(target))
+    if conn.execute("SELECT to_regclass(%s)", (f"{SCHEMA}.company_roles",)).fetchone() == (None,):
+        return
+    conn.execute(
+        sql.SQL(
+            "CREATE POLICY company_licence ON {} FOR SELECT TO {} USING (hvfhs_license_num = "
+            "(SELECT licence FROM {} WHERE role_name = current_user))"
+        ).format(target, sql.Identifier(GROUP_ROLE), sql.Identifier(SCHEMA, "company_roles"))
+    )
+
+
 def apply(conn: psycopg.Connection) -> None:
     """Create the roles, the licence map and the forced policy; safe to run again."""
-    schema, trips = sql.Identifier(SCHEMA), sql.Identifier(SCHEMA, "trips")
+    schema = sql.Identifier(SCHEMA)
     roles = sql.Identifier(SCHEMA, "company_roles")
     reader = sql.Identifier(GROUP_ROLE)
     with conn.transaction():
         _create_role(conn, GROUP_ROLE, "NOLOGIN NOSUPERUSER NOBYPASSRLS")
         conn.execute(sql.SQL("ALTER ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS").format(reader))
+        conn.execute(sql.SQL("ALTER ROLE {} SET jit = off").format(reader))
         for company in COMPANIES:
             name = role_for(company)
             _create_role(conn, name, "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE")
@@ -79,6 +120,7 @@ def apply(conn: psycopg.Connection) -> None:
             conn.execute(
                 sql.SQL("ALTER ROLE {} SET default_transaction_read_only = on").format(who)
             )
+            conn.execute(sql.SQL("ALTER ROLE {} SET jit = off").format(who))
             conn.execute(
                 sql.SQL("ALTER ROLE {} SET statement_timeout = {}").format(
                     who, sql.Literal(STATEMENT_TIMEOUT)
@@ -132,12 +174,10 @@ def apply(conn: psycopg.Connection) -> None:
                 )
             )
 
-        conn.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(trips))
-        conn.execute(sql.SQL("ALTER TABLE {} FORCE ROW LEVEL SECURITY").format(trips))
-        conn.execute(sql.SQL("DROP POLICY IF EXISTS company_licence ON {}").format(trips))
-        conn.execute(
-            sql.SQL(
-                "CREATE POLICY company_licence ON {} FOR SELECT TO {} USING (hvfhs_license_num = "
-                "(SELECT licence FROM {} WHERE role_name = current_user))"
-            ).format(trips, reader, roles)
-        )
+        protect(conn, "trips")
+        if conn.execute("SELECT to_regclass(%s)", (f"{SCHEMA}.daily",)).fetchone() != (None,):
+            protect(conn, "daily")
+        keep_stopped(conn, [role_for(c) for c in COMPANIES])
+        # The licence map is new on a first load, after optimize analyzed the other tables; it is
+        # too small for autovacuum to analyze, and the readiness audit wants a row estimate.
+        conn.execute(sql.SQL("ANALYZE {}").format(roles))

@@ -1,0 +1,201 @@
+{
+  "date": "2026-12-04",
+  "database_trips": 20921249,
+  "postgres": "18.7 (Ubuntu 18.7-1.pgdg24.04+5)",
+  "heavy_read": "SELECT count(DISTINCT trip_miles * base_passenger_fare) FROM tlc.trips",
+  "heavy_read_alone_s": 10.356,
+  "heavy_read_alone_answer": "error",
+  "off_switch": [
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0275,
+      "call_returned_after_stop_s": 0.0398,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0056,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0147,
+      "call_returned_after_stop_s": 0.0316,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0093,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0154,
+      "call_returned_after_stop_s": 0.03,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0065,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0758,
+      "call_returned_after_stop_s": 0.0915,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0075,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0193,
+      "call_returned_after_stop_s": 0.0444,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0092,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0149,
+      "call_returned_after_stop_s": 0.0289,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.006,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0117,
+      "call_returned_after_stop_s": 0.0267,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0067,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0305,
+      "call_returned_after_stop_s": 0.2453,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0076,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.0278,
+      "call_returned_after_stop_s": 0.0413,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0071,
+      "direct_login": "refused"
+    },
+    {
+      "running_when_stopped": true,
+      "sessions_ended": 2,
+      "stop_command_s": 0.016,
+      "call_returned_after_stop_s": 0.0319,
+      "running_call_answer": "stopped",
+      "next_call_answer": "stopped",
+      "next_call_s": 0.0086,
+      "direct_login": "refused"
+    }
+  ],
+  "overhead": {
+    "list_metrics": {
+      "with": {
+        "median_ms": 7.86,
+        "p90_ms": 9.44,
+        "n": 40,
+        "answers": [
+          "ok"
+        ]
+      },
+      "without": {
+        "median_ms": 0.58,
+        "p90_ms": 0.95,
+        "n": 40,
+        "answers": [
+          "ok"
+        ]
+      },
+      "added_median_ms": 7.28
+    },
+    "run_sql": {
+      "with": {
+        "median_ms": 22.93,
+        "p90_ms": 25.71,
+        "n": 40,
+        "answers": [
+          "ok"
+        ]
+      },
+      "without": {
+        "median_ms": 9.8,
+        "p90_ms": 16.34,
+        "n": 40,
+        "answers": [
+          "ok"
+        ]
+      },
+      "added_median_ms": 13.13
+    },
+    "query_metric": {
+      "with": {
+        "median_ms": 5148.6,
+        "p90_ms": 10133.68,
+        "n": 10,
+        "answers": [
+          "error",
+          "ok"
+        ]
+      },
+      "without": {
+        "median_ms": 3885.4,
+        "p90_ms": 11018.21,
+        "n": 10,
+        "answers": [
+          "error",
+          "ok"
+        ]
+      },
+      "added_median_ms": 1263.2
+    }
+  },
+  "limit_and_log": {
+    "answers": [
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "limit"
+    ],
+    "sixth": {
+      "status": "limit",
+      "detail": "This company's limit of 5 calls per hour was reached. Ask a person to raise it."
+    },
+    "log": [
+      "2026-12-04T16:24:22.091129-06:00  uber  run_sql  ok  rows=1  {\"sql\": \"SELECT 1 AS one\"}",
+      "2026-12-04T16:24:22.130352-06:00  uber  run_sql  ok  rows=1  {\"sql\": \"SELECT 1 AS one\"}",
+      "2026-12-04T16:24:22.167931-06:00  uber  run_sql  ok  rows=1  {\"sql\": \"SELECT 1 AS one\"}",
+      "2026-12-04T16:24:22.206932-06:00  uber  run_sql  ok  rows=1  {\"sql\": \"SELECT 1 AS one\"}",
+      "2026-12-04T16:24:22.243461-06:00  uber  run_sql  ok  rows=1  {\"sql\": \"SELECT 1 AS one\"}",
+      "2026-12-04T16:24:22.266335-06:00  uber  run_sql  limit  {\"sql\": \"SELECT 1 AS one\"}"
+    ]
+  },
+  "off_switch_summary": {
+    "stops": 10,
+    "running_when_stopped": 10,
+    "running_call_cut_max_s": 0.2453,
+    "running_call_cut_median_s": 0.03585,
+    "next_call_stopped": 10,
+    "login_refused": 10
+  }
+}

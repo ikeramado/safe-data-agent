@@ -24,12 +24,14 @@ from pglast.parser import ParseError
 from pglast.visitors import Visitor
 from psycopg import sql
 
-from safe_data_agent import security, snapshot
+from safe_data_agent import metrics, security, snapshot
 
 READ, WRITE, DESTRUCTIVE = "read", "write", "destructive"
 _ORDER = {READ: 0, WRITE: 1, DESTRUCTIVE: 2}
 MAX_ROWS = 100
 NEEDS_APPROVAL = "needs_approval"
+DEFAULT_CALLS_PER_HOUR = 600
+DEFAULT_ROWS_PER_HOUR = 50_000_000
 
 # Statements that can run arbitrary code or remove or re-permission things.
 _ALWAYS_DESTRUCTIVE = (
@@ -337,14 +339,109 @@ def install(owner_conn: psycopg.Connection) -> None:
             "CREATE UNIQUE INDEX IF NOT EXISTS approvals_one_open ON sda.approvals (sha256) "
             "WHERE used_at IS NULL"
         )
+        _create_switch(owner_conn)
+        _create_audit(owner_conn)
+        _create_limits(owner_conn)
         owner_conn.execute("REVOKE ALL ON SCHEMA sda FROM PUBLIC")
         owner_conn.execute("REVOKE ALL ON ALL TABLES IN SCHEMA sda FROM PUBLIC")
         _install_server_role(owner_conn)
+        security.keep_stopped(owner_conn, [security.SERVER_ROLE])
         snapshot.install(owner_conn)
 
 
+def _create_switch(owner_conn: psycopg.Connection) -> None:
+    owner_conn.execute("CREATE SCHEMA IF NOT EXISTS sda")
+    owner_conn.execute(
+        "CREATE TABLE IF NOT EXISTS sda.switch ("
+        "id bigserial PRIMARY KEY, stopped boolean NOT NULL, by_whom text NOT NULL, "
+        "reason text NOT NULL, at timestamptz NOT NULL DEFAULT now())"
+    )
+    owner_conn.execute("REVOKE ALL ON sda.switch FROM PUBLIC")
+
+
+def _create_audit(owner_conn: psycopg.Connection) -> None:
+    """The log of every safe-tool call; the server can add rows and read four columns of them
+    (company, tool, at, rows) to count use, and nothing else."""
+    owner_conn.execute(
+        "CREATE TABLE IF NOT EXISTS sda.audit ("
+        "id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), "
+        "company text NOT NULL, tool text NOT NULL, input text NOT NULL, "
+        "outcome text NOT NULL, rows bigint, sha256 text, detail text)"
+    )
+    owner_conn.execute("REVOKE ALL ON sda.audit FROM PUBLIC")
+
+
+def _create_limits(owner_conn: psycopg.Connection) -> None:
+    """The calls and rows each company's agent may use per hour; only a person writes it."""
+    owner_conn.execute(
+        "CREATE TABLE IF NOT EXISTS sda.limits ("
+        "company text PRIMARY KEY, calls_per_hour integer NOT NULL, rows_per_hour bigint NOT NULL)"
+    )
+    owner_conn.execute("REVOKE ALL ON sda.limits FROM PUBLIC")
+
+
+def stopped(owner_conn: psycopg.Connection) -> bool:
+    """True while the cluster-wide marker role sda_stopped exists; sda.switch is the record."""
+    return security.is_stopped(owner_conn)
+
+
+def _agent_roles() -> list[str]:
+    return [security.SERVER_ROLE, *(security.role_for(c) for c in security.COMPANIES)]
+
+
+def _set_login(owner_conn: psycopg.Connection, word: str) -> None:
+    for name in _agent_roles():
+        if owner_conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (name,)).fetchone():
+            owner_conn.execute(sql.SQL("ALTER ROLE {} " + word).format(sql.Identifier(name)))
+
+
+def _end_sessions(owner_conn: psycopg.Connection) -> int:
+    rows = owner_conn.execute(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        "WHERE usename = ANY(%s) AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
+        (_agent_roles(),),
+    ).fetchall()
+    return sum(1 for (ended,) in rows if ended)
+
+
+def stop(owner_conn: psycopg.Connection, by_whom: str, reason: str) -> int:
+    """Cut every agent off: NOLOGIN and the row in one transaction, then end their sessions.
+
+    If ending them fails the stop stands and the error is raised; stop again to end them."""
+    _require_autocommit(owner_conn)
+    with owner_conn.transaction():
+        _create_switch(owner_conn)
+        _set_login(owner_conn, "NOLOGIN")
+        if not stopped(owner_conn):
+            owner_conn.execute(
+                sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(security.STOP_ROLE))
+            )
+        owner_conn.execute(
+            "INSERT INTO sda.switch (stopped, by_whom, reason) VALUES (true, %s, %s)",
+            (by_whom, reason),
+        )
+    return _end_sessions(owner_conn)
+
+
+def start(owner_conn: psycopg.Connection, by_whom: str) -> None:
+    """Let the agents log in again and record who did it."""
+    _require_autocommit(owner_conn)
+    with owner_conn.transaction():
+        _create_switch(owner_conn)
+        _set_login(owner_conn, "LOGIN")
+        if stopped(owner_conn):
+            owner_conn.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(security.STOP_ROLE)))
+        owner_conn.execute(
+            "INSERT INTO sda.switch (stopped, by_whom, reason) VALUES (false, %s, 'started')",
+            (by_whom,),
+        )
+
+
 def _install_server_role(owner_conn: psycopg.Connection) -> None:
-    """The safe server's login: it adds requests to sda.approvals and reads nothing else."""
+    """The safe server's login: it adds requests to sda.approvals and rows to sda.audit.
+
+    It reads only sda.approvals (sha256, used_at), sda.limits, and sda.audit (company, tool, at,
+    rows) to count use; it cannot change any of them, and reads nothing else."""
     who = sql.Identifier(security.SERVER_ROLE)
     flags = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
     exists = owner_conn.execute(
@@ -369,6 +466,20 @@ def _install_server_role(owner_conn: psycopg.Connection) -> None:
         ).format(who)
     )
     owner_conn.execute(sql.SQL("GRANT USAGE ON SEQUENCE sda.approvals_id_seq TO {}").format(who))
+    owner_conn.execute(sql.SQL("REVOKE ALL ON SEQUENCE sda.audit_id_seq FROM {}").format(who))
+    owner_conn.execute(sql.SQL("REVOKE ALL ON sda.audit FROM {}").format(who))
+    owner_conn.execute(
+        sql.SQL(
+            "GRANT INSERT (company, tool, input, outcome, rows, sha256, detail) ON sda.audit TO {}"
+        ).format(who)
+    )
+    owner_conn.execute(sql.SQL("GRANT USAGE ON SEQUENCE sda.audit_id_seq TO {}").format(who))
+    # To count its company's calls and rows; never a call's input, outcome, detail or sha256.
+    owner_conn.execute(
+        sql.SQL("GRANT SELECT (company, tool, at, rows) ON sda.audit TO {}").format(who)
+    )
+    owner_conn.execute(sql.SQL("REVOKE ALL ON sda.limits FROM {}").format(who))
+    owner_conn.execute(sql.SQL("GRANT SELECT ON sda.limits TO {}").format(who))
 
 
 def _require_company_reader(reader_conn: psycopg.Connection) -> None:
@@ -426,12 +537,20 @@ def submit(
             "ON CONFLICT (sha256) WHERE used_at IS NULL DO NOTHING",
             (digest, sql, kind),
         )
-    return {
+        ran = owner_conn.execute(
+            "SELECT max(used_at) FROM sda.approvals WHERE sha256 = %s", (digest,)
+        ).fetchone()
+    answer: dict[str, Any] = {
         "status": NEEDS_APPROVAL,
         "kind": kind,
         "sha256": digest,
         "message": f"needs approval: {digest}",
     }
+    if ran is not None and ran[0] is not None:
+        when = ran[0].isoformat()
+        answer["already_ran_at"] = when
+        answer["message"] += f"; this exact statement already ran at {when}"
+    return answer
 
 
 def _require_autocommit(owner_conn: psycopg.Connection) -> None:
@@ -487,4 +606,8 @@ def run_approved(owner_conn: psycopg.Connection, sql: str) -> int:
         owner_conn.execute("UPDATE sda.approvals SET used_at = now() WHERE id = %s", (row[0],))
         before_write(owner_conn, sql)
         cur = owner_conn.execute(sql)  # type: ignore[call-overload]
-        return max(cur.rowcount, 0)
+        count = max(cur.rowcount, 0)
+        # After every approved statement, whatever it names: cascades, triggers, renames and
+        # CREATE TABLE AS all change tlc.trips without naming it.
+        metrics.refresh_if_present(owner_conn)  # inside this transaction: one commit
+        return count

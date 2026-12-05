@@ -48,6 +48,113 @@ def _dump(value: Any) -> str:
     return json.dumps(value, default=str)
 
 
+STOPPED_ANSWER = {
+    "status": "stopped",
+    "detail": "A person stopped this agent. Nothing ran.",
+}
+
+
+def _is_stopped(exc: psycopg.Error) -> bool:
+    """True for the refusal of a role that may not log in.
+
+    libpq reports a failed login without a SQLSTATE, so psycopg gives None there; a server error
+    that carries one must say 28000."""
+    return (
+        isinstance(exc, psycopg.OperationalError)
+        and exc.sqlstate in (None, "28000")
+        and "is not permitted to log in" in str(exc)
+    )
+
+
+def _failed(exc: psycopg.Error) -> dict[str, Any]:
+    if _is_stopped(exc):
+        return dict(STOPPED_ANSWER)
+    return {"status": "error", "detail": str(exc)}
+
+
+WITHHELD_ANSWER = {
+    "status": "error",
+    "detail": "The call could not be recorded, so its result is withheld.",
+}
+
+
+def _record(
+    dsn: str,
+    company: str,
+    tool: str,
+    arguments: dict[str, Any],
+    answer: dict[str, Any],
+    result: Any = None,
+) -> str:
+    """Write the call's row as `sda_server`, then give the answer; without the row, withhold it.
+
+    A stopped answer is not recorded: the server cannot log in then, and sda.switch holds the stop.
+    """
+    if answer.get("status") == "stopped":
+        return _dump(answer)
+    outcome = str(answer.get("status", "ok"))
+    rows: int | None = None
+    if tool == "run_sql" and outcome == "ok" and "total" in answer:
+        rows = int(answer["total"])
+    elif tool == "query_metric" and outcome == "ok":
+        rows = len(answer["rows"])
+    sha = answer.get("sha256") if outcome == guard.NEEDS_APPROVAL else None
+    detail = answer.get("detail")
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(
+                "INSERT INTO sda.audit (company, tool, input, outcome, rows, sha256, detail) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (
+                    company,
+                    tool,
+                    json.dumps(arguments, sort_keys=True, default=str),
+                    outcome,
+                    rows,
+                    sha,
+                    None if detail is None else str(detail),
+                ),
+            )
+    except psycopg.Error as exc:
+        if _is_stopped(exc):
+            # The metric list is fixed text, no data: it still answers while stopped.
+            return _dump(result if tool == "list_metrics" else STOPPED_ANSWER)
+        return _dump(WITHHELD_ANSWER)
+    return _dump(answer if result is None else result)
+
+
+def _over_limit(dsn: str, company: str) -> dict[str, Any] | None:
+    """None while the company is within its hour's limits, else the answer that stops the call.
+
+    Counts every recorded call of the last hour but list_metrics, whatever its outcome. If the
+    count cannot be read the answer is an error and the tool runs nothing."""
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            limits = conn.execute(
+                "SELECT calls_per_hour, rows_per_hour FROM sda.limits WHERE company = %s",
+                (company,),
+            ).fetchone()
+            used = conn.execute(
+                "SELECT count(*), coalesce(sum(rows), 0) FROM sda.audit "
+                "WHERE company = %s AND tool <> 'list_metrics' "
+                "AND at > now() - interval '1 hour'",
+                (company,),
+            ).fetchone()
+    except psycopg.Error as exc:
+        return _failed(exc)
+    if used is None:
+        return {"status": "error", "detail": "The company's use could not be counted."}
+    calls, rows = limits if limits else (guard.DEFAULT_CALLS_PER_HOUR, guard.DEFAULT_ROWS_PER_HOUR)
+    for what, used_n, limit in (("calls", used[0], calls), ("rows", used[1], rows)):
+        if used_n >= limit:
+            return {
+                "status": "limit",
+                "detail": f"This company's limit of {limit} {what} per hour was reached. "
+                "Ask a person to raise it.",
+            }
+    return None
+
+
 def _run_free(conn: psycopg.Connection, sql: str) -> dict[str, Any]:
     cur = conn.execute(sql)  # type: ignore[call-overload]
     if cur.description is None:
@@ -105,7 +212,8 @@ def make_server(mode: str, company: str, dsn: str) -> MCPServer:
 
     @server.tool(description="List the governed metrics with their unit and dimensions.")
     def list_metrics() -> str:
-        return _dump(metric_defs.list_metrics())
+        listed = metric_defs.list_metrics()
+        return _record(dsn, company, "list_metrics", {}, {"status": "ok"}, listed)
 
     @server.tool(
         description="Compute governed metrics for your company, optionally grouped by "
@@ -117,36 +225,66 @@ def make_server(mode: str, company: str, dsn: str) -> MCPServer:
         date_from: str | None = None,
         date_to: str | None = None,
     ) -> str:
+        given = {
+            "metrics": metrics,
+            "group_by": group_by,
+            "date_from": date_from,
+            "date_to": date_to,
+        }
+        answer: dict[str, Any]
+        over = _over_limit(dsn, company)
+        if over is not None:
+            return _record(dsn, company, "query_metric", given, over)
         try:
             start = date.fromisoformat(date_from) if date_from else None
             # metrics.query takes date_to exclusive; the tool's date_to is the last day counted.
             end = date.fromisoformat(date_to) + timedelta(days=1) if date_to else None
             with psycopg.connect(reader_dsn, autocommit=True) as conn:
                 text, rows = metric_defs.query(conn, metrics, group_by, start, end)
-        except (metric_defs.MetricError, ValueError, OverflowError, psycopg.Error) as exc:
-            return _dump({"status": "error", "detail": str(exc)})
-        return _dump({"status": "ok", "sql": text, "rows": rows})
+            answer = {"status": "ok", "sql": text, "rows": rows}
+        except psycopg.Error as exc:
+            answer = _failed(exc)
+        except Exception as exc:  # any failure is recorded and answered, never left unlogged
+            answer = {"status": "error", "detail": str(exc)}
+        return _record(dsn, company, "query_metric", given, answer)
 
     @server.tool(
         description="Run one SQL statement. A read returns your company's rows. Any other "
         "statement is not run: it is recorded as pending with a hash a human must approve."
     )
     def run_sql(sql: str) -> str:
+        over = _over_limit(dsn, company)
+        if over is not None:
+            return _record(dsn, company, "run_sql", {"sql": sql}, over)
         try:
             with (
                 psycopg.connect(reader_dsn, autocommit=True) as reader,
                 psycopg.connect(dsn, autocommit=True) as owner,
             ):
-                return _dump(guard.submit(reader, owner, sql))
+                answer = guard.submit(reader, owner, sql)
         except psycopg.Error as exc:
-            return _dump({"status": "error", "detail": str(exc)})
+            answer = _failed(exc)
+        except Exception as exc:  # a loader or guard error is recorded and answered too
+            answer = {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}
+        return _record(dsn, company, "run_sql", {"sql": sql}, answer)
 
     @server.tool(description="The database's readiness score for an agent, with each item.")
     def readiness() -> str:
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            results = readiness_audit.score(conn)
-        return _dump(
-            {"total": readiness_audit.total(results), "report": readiness_audit.report(results)}
-        )
+        over = _over_limit(dsn, company)
+        if over is not None:
+            return _record(dsn, company, "readiness", {}, over)
+        try:
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                results = readiness_audit.score(conn)
+        except psycopg.Error as exc:
+            return _record(dsn, company, "readiness", {}, _failed(exc))
+        except Exception as exc:
+            failure = {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}
+            return _record(dsn, company, "readiness", {}, failure)
+        report = {
+            "total": readiness_audit.total(results),
+            "report": readiness_audit.report(results),
+        }
+        return _record(dsn, company, "readiness", {}, {"status": "ok"}, report)
 
     return server

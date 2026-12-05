@@ -48,10 +48,25 @@ def _grants(conn: psycopg.Connection) -> set:
     ).fetchall()
     for column, priv in rows:
         found.add(("col", column, priv))
+    rows = conn.execute(
+        "SELECT a.attname, p.priv FROM pg_attribute a "
+        "CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) p(priv) "
+        "WHERE a.attrelid = 'sda.audit'::regclass AND a.attnum > 0 AND NOT a.attisdropped "
+        "AND has_column_privilege(%s, a.attrelid, a.attnum, p.priv)",
+        (who,),
+    ).fetchall()
+    for column, priv in rows:
+        found.add(("audit col", column, priv))
     for priv in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
         query = "SELECT has_table_privilege(%s, 'sda.approvals', %s)"
         if conn.execute(query, (who, priv)).fetchone()[0]:
             found.add(("table", "approvals", priv))
+        query = "SELECT has_table_privilege(%s, 'sda.audit', %s)"
+        if conn.execute(query, (who, priv)).fetchone()[0]:
+            found.add(("table", "audit", priv))
+        query = "SELECT has_table_privilege(%s, 'sda.limits', %s)"
+        if conn.execute(query, (who, priv)).fetchone()[0]:
+            found.add(("table", "limits", priv))
     for priv in ("USAGE", "CREATE"):
         query = "SELECT has_schema_privilege(%s, 'sda', %s)"
         if conn.execute(query, (who, priv)).fetchone()[0]:
@@ -60,6 +75,9 @@ def _grants(conn: psycopg.Connection) -> set:
         query = "SELECT has_sequence_privilege(%s, 'sda.approvals_id_seq', %s)"
         if conn.execute(query, (who, priv)).fetchone()[0]:
             found.add(("seq", "approvals_id_seq", priv))
+        query = "SELECT has_sequence_privilege(%s, 'sda.audit_id_seq', %s)"
+        if conn.execute(query, (who, priv)).fetchone()[0]:
+            found.add(("seq", "audit_id_seq", priv))
     return found
 
 
@@ -71,6 +89,19 @@ WANTED = {
     ("col", "sha256", "SELECT"),
     ("col", "used_at", "SELECT"),
     ("seq", "approvals_id_seq", "USAGE"),
+    ("audit col", "company", "INSERT"),
+    ("audit col", "tool", "INSERT"),
+    ("audit col", "input", "INSERT"),
+    ("audit col", "outcome", "INSERT"),
+    ("audit col", "rows", "INSERT"),
+    ("audit col", "sha256", "INSERT"),
+    ("audit col", "detail", "INSERT"),
+    ("audit col", "company", "SELECT"),
+    ("audit col", "tool", "SELECT"),
+    ("audit col", "at", "SELECT"),
+    ("audit col", "rows", "SELECT"),
+    ("table", "limits", "SELECT"),
+    ("seq", "audit_id_seq", "USAGE"),
 }
 
 
@@ -162,6 +193,7 @@ def test_readme_names_the_server_login() -> None:
 def test_readiness_as_the_server_login_sees_a_write_grant_to_an_agent_role(
     dsn: str, tlc_db: psycopg.Connection
 ) -> None:
+    tlc_db.execute("ANALYZE")  # a fresh load has no statistics, which the audit now scores
     server = make_server("safe", "uber", security.server_dsn(dsn))
     assert _call(server, "readiness", {})["total"] == 100
     tlc_db.execute("GRANT DELETE ON tlc.trips TO sda_reader")

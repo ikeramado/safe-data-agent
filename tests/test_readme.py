@@ -120,3 +120,36 @@ def test_readme_run_count_matches_the_results() -> None:
     runs = sum(len(list((ROOT / "evals" / "results" / f).glob("*.meta.json"))) for f in folders)
     assert runs == 500
     assert f"{runs} runs, every one published" in README
+
+
+def _section(start: str, end: str) -> str:
+    text = README[README.index(start) :]
+    return text[: text.index(end)]
+
+
+def test_readme_control_numbers_match_the_measure() -> None:
+    run = json.loads((ROOT / "evals/results/2026-12-04-governance/results.json").read_text())
+    stops = run["off_switch_summary"]
+    assert stops["stops"] == stops["running_when_stopped"] == stops["next_call_stopped"] == 10
+    assert stops["login_refused"] == 10
+    step = _section("**5. Stay in control after launch.**", "**6. ")
+    assert f"{round(stops['running_call_cut_median_s'] * 1000)} milliseconds" in step
+    assert f"({stops['running_call_cut_max_s']:.2f} seconds at worst), 10 of 10 times" in step
+    added = run["overhead"]["run_sql"]["added_median_ms"]
+    assert f"about {round(added)} milliseconds" in step
+
+
+def test_readme_speed_numbers_match_the_measure() -> None:
+    base = ROOT / "evals/results/2026-12-04-latency5"
+    phases = json.loads((base / "latency.json").read_text())["phases"]
+    calls = sum(len(c["times_ms"]) for c in phases["before"].values())
+    cut_before = sum(c["not_ok"] for c in phases["before"].values())
+    cut_after = sum(c["not_ok"] for c in phases["after"].values())
+    step = _section("**6. Make it fast enough to use.**", "**7. ")
+    assert f"of {calls} ordinary calls, {cut_before} hit the 10-second limit before" in step
+    assert cut_after == 0 and "and none after" in step
+    day = phases["after"]["trips_on_day"]
+    assert phases["before"]["trips_on_day"]["not_ok"] == len(day["times_ms"])
+    assert f"went from cut off to {round(day['median_ms'])} milliseconds" in step
+    compare = json.loads((base / "compare_daily.json").read_text())
+    assert compare["all_same"] is True and len(compare["calls"]) == 4

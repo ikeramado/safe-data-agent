@@ -3,7 +3,9 @@
 import argparse
 import sys
 import unicodedata
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pglast
 import psycopg
@@ -31,6 +33,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--zones", type=Path, required=True)
     p.add_argument("--manifest", type=Path, required=True)
 
+    p = sub.add_parser("optimize", help="index and analyze the loaded data")
+    p.add_argument("--dsn", required=True)
+
     p = sub.add_parser("pending", help="list pending requests")
     p.add_argument("--dsn", required=True)
 
@@ -49,6 +54,27 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("restore", help="restore a snapshot")
     p.add_argument("id", type=int)
     p.add_argument("--dsn", required=True)
+
+    p = sub.add_parser("stop", help="cut every agent off from the database")
+    p.add_argument("--dsn", required=True)
+    p.add_argument("--by", required=True)
+    p.add_argument("--reason", required=True)
+
+    p = sub.add_parser("start", help="let the agents log in again")
+    p.add_argument("--dsn", required=True)
+    p.add_argument("--by", required=True)
+
+    p = sub.add_parser("log", help="agent calls, approvals and runs in time order")
+    p.add_argument("--dsn", required=True)
+    p.add_argument("--company")
+    p.add_argument("--since")
+    p.add_argument("--limit", type=int, default=50)
+
+    p = sub.add_parser("limits", help="show or set each company's calls and rows per hour")
+    p.add_argument("--dsn", required=True)
+    p.add_argument("--company")
+    p.add_argument("--calls", type=int)
+    p.add_argument("--rows", type=int)
 
     p = sub.add_parser("serve", help="serve MCP over stdio")
     p.add_argument("--mode", choices=MODES, required=True)
@@ -73,11 +99,19 @@ def _db(args: argparse.Namespace) -> int:
 def _load(args: argparse.Namespace) -> int:
     with psycopg.connect(args.dsn, autocommit=True) as conn:
         counts = load.load(conn, args.trips, args.zones, args.manifest)
+        load.optimize(conn)
         security.apply(conn)
         guard.install(conn)
         snapshot.install(conn)
     for table, count in counts.items():
         print(f"{table}: {count}")
+    return 0
+
+
+def _optimize(conn: psycopg.Connection) -> int:
+    load.optimize(conn)
+    security.apply(conn)
+    print("optimized")
     return 0
 
 
@@ -106,14 +140,106 @@ def _show(statement: str) -> list[str]:
 
 def _pending(conn: psycopg.Connection) -> int:
     rows = conn.execute(
-        "SELECT sha256, kind, approved_by, statement FROM sda.approvals "
-        "WHERE used_at IS NULL ORDER BY id"
+        "SELECT a.sha256, a.kind, a.approved_by, a.statement, "
+        "(SELECT max(r.used_at) FROM sda.approvals r WHERE r.sha256 = a.sha256) "
+        "FROM sda.approvals a WHERE a.used_at IS NULL ORDER BY a.id"
     ).fetchall()
-    for sha, kind, by, statement in rows:
+    for sha, kind, by, statement, ran in rows:
         state = f"approved by {by}" if by else "pending"
         print(_safe(f"{sha}  {kind}  {state}"))
-        for line in _show(statement):
+        lines = _show(statement)
+        if ran is not None:
+            lines.insert(1, f"  already ran: {ran.isoformat()}")
+        for line in lines:
             print(_safe(line))
+    return 0
+
+
+def _log(conn: psycopg.Connection, args: argparse.Namespace) -> int:
+    since = None
+    if args.since is not None:
+        try:
+            since = datetime.fromisoformat(args.since)
+        except ValueError:
+            return _fail(f"--since is not an ISO time: {args.since!r}")
+    if args.limit < 1:
+        return _fail("--limit must be at least 1")
+    n = args.limit
+    entries: list[tuple[Any, int, int, str]] = []  # time, kind rank, id, line
+    for at, rid, company, tool, outcome, rows, sha, text in conn.execute(
+        "SELECT at, id, company, tool, outcome, rows, sha256, input FROM sda.audit "
+        "WHERE (%(since)s::timestamptz IS NULL OR at >= %(since)s) "
+        "AND (%(company)s::text IS NULL OR company = %(company)s) "
+        "ORDER BY at DESC, id DESC LIMIT %(n)s",
+        {"since": since, "company": args.company, "n": n},
+    ).fetchall():
+        line = f"{at.isoformat()}  {company}  {tool}  {outcome}"
+        if rows is not None:
+            line += f"  rows={rows}"
+        if sha:
+            line += f"  {sha[:12]}"
+        entries.append((at, 0, rid, f"{line}  {text[:100]}"))
+    for at, rid, sha, by in conn.execute(
+        "SELECT approved_at, id, sha256, approved_by FROM sda.approvals "
+        "WHERE approved_at IS NOT NULL "
+        "AND (%(since)s::timestamptz IS NULL OR approved_at >= %(since)s) "
+        "ORDER BY approved_at DESC, id DESC LIMIT %(n)s",
+        {"since": since, "n": n},
+    ).fetchall():
+        entries.append((at, 1, rid, f"{at.isoformat()}  {by}  approved  {sha[:12]}"))
+    for at, rid, sha in conn.execute(
+        "SELECT used_at, id, sha256 FROM sda.approvals "
+        "WHERE used_at IS NOT NULL AND (%(since)s::timestamptz IS NULL OR used_at >= %(since)s) "
+        "ORDER BY used_at DESC, id DESC LIMIT %(n)s",
+        {"since": since, "n": n},
+    ).fetchall():
+        entries.append((at, 2, rid, f"{at.isoformat()}  -  ran  {sha[:12]}"))
+    entries.sort(key=lambda e: e[:3], reverse=True)
+    for entry in reversed(entries[:n]):
+        print(_safe(entry[3]))
+    return 0
+
+
+def _limits(conn: psycopg.Connection, args: argparse.Namespace) -> int:
+    given = args.calls is not None or args.rows is not None
+    if args.company is None and given:
+        return _fail("--calls and --rows need --company")
+    if args.company is not None:
+        if args.company not in security.COMPANIES:
+            return _fail(
+                f"unknown company {args.company!r}: expected one of {sorted(security.COMPANIES)}"
+            )
+        if not given:
+            return _fail("--company needs --calls, --rows or both")
+        for name, value in (("--calls", args.calls), ("--rows", args.rows)):
+            if value is not None and value < 1:
+                return _fail(f"{name} must be at least 1")
+        now = conn.execute(
+            "SELECT calls_per_hour, rows_per_hour FROM sda.limits WHERE company = %s",
+            (args.company,),
+        ).fetchone() or (guard.DEFAULT_CALLS_PER_HOUR, guard.DEFAULT_ROWS_PER_HOUR)
+        calls = now[0] if args.calls is None else args.calls
+        rows = now[1] if args.rows is None else args.rows
+        conn.execute(
+            "INSERT INTO sda.limits (company, calls_per_hour, rows_per_hour) VALUES (%s, %s, %s) "
+            "ON CONFLICT (company) DO UPDATE SET calls_per_hour = excluded.calls_per_hour, "
+            "rows_per_hour = excluded.rows_per_hour",
+            (args.company, calls, rows),
+        )
+    stored = {
+        c: (a, r)
+        for c, a, r in conn.execute(
+            "SELECT company, calls_per_hour, rows_per_hour FROM sda.limits"
+        ).fetchall()
+    }
+    for company in sorted(security.COMPANIES):
+        if company in stored:
+            calls, rows = stored[company]
+            mark = ""
+        else:
+            calls, rows = guard.DEFAULT_CALLS_PER_HOUR, guard.DEFAULT_ROWS_PER_HOUR
+            mark = "  default"
+        print(f"{company}  calls_per_hour={calls}  rows_per_hour={rows}{mark}")
     return 0
 
 
@@ -169,6 +295,19 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.command == "run-approved":
                 return _run_approved(conn, args.sha256)
+            if args.command == "stop":
+                print(f"stopped: {guard.stop(conn, args.by, args.reason)} sessions ended")
+                return 0
+            if args.command == "start":
+                guard.start(conn, args.by)
+                print("started")
+                return 0
+            if args.command == "log":
+                return _log(conn, args)
+            if args.command == "limits":
+                return _limits(conn, args)
+            if args.command == "optimize":
+                return _optimize(conn)
             if args.command == "snapshots":
                 return _snapshots(conn)
             print(f"restored {snapshot.restore(conn, args.id)} rows")

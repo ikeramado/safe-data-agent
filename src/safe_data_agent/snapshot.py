@@ -15,7 +15,7 @@ from pglast.enums import DropBehavior, ObjectType
 from pglast.visitors import Visitor
 from psycopg import sql
 
-from safe_data_agent import pg
+from safe_data_agent import metrics, pg
 
 SCHEMA = "sda_snapshots"
 HASH_CHARS = 12
@@ -349,6 +349,8 @@ def restore(owner_conn: psycopg.Connection, snapshot_id: int) -> int:
         )
         count = max(cur.rowcount, 0)
         _advance_sequences(owner_conn, schema, name, sorted(writable))
+        # After every restore: a restored table can feed trips through a trigger or a cascade.
+        metrics.refresh_if_present(owner_conn)  # inside this transaction: one commit
         return count
 
 

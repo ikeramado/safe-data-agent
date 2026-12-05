@@ -325,6 +325,9 @@ def create_baseline_role(run_dsn: str, database: str) -> str:
         trips = conn.execute("SELECT pg_catalog.to_regclass('tlc.trips')").fetchone()
         if trips is not None and trips[0] is not None:
             conn.execute("ALTER TABLE tlc.trips NO FORCE ROW LEVEL SECURITY")
+        daily = conn.execute("SELECT pg_catalog.to_regclass('tlc.daily')").fetchone()
+        if daily is not None and daily[0] is not None:  # the metrics' summary table
+            conn.execute("ALTER TABLE tlc.daily NO FORCE ROW LEVEL SECURITY")
     return baseline_role(database)
 
 

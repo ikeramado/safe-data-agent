@@ -19,6 +19,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from psycopg import sql
 
+from safe_data_agent import metrics
+
 SCHEMA = "tlc"
 BATCH_ROWS = 50_000  # parquet rows read and copied at a time
 
@@ -166,6 +168,39 @@ def _describe(conn: psycopg.Connection, table: str, columns: list[str]) -> None:
     for column in columns:
         _comment(conn, "COLUMN", sql.SQL("{}.{}").format(ident, sql.Identifier(column)),
                  comments["columns"][column])  # fmt: skip
+
+
+INDEX = "trips_company_pickup"
+
+
+def optimize(conn: psycopg.Connection) -> None:
+    """Index tlc.trips on company and pickup time, then ANALYZE every table of schema tlc.
+
+    Safe to run again. An invalid index a failed build left is dropped first. Raises LoadError
+    when schema tlc has no trips table.
+    """
+    if conn.execute("SELECT to_regclass(%s)", (f"{SCHEMA}.trips",)).fetchone() == (None,):
+        raise LoadError(f"table {SCHEMA}.trips does not exist: load the data first")
+    index = sql.Identifier(SCHEMA, INDEX)
+    invalid = conn.execute(
+        "SELECT 1 FROM pg_index WHERE indexrelid = to_regclass(%s) AND NOT indisvalid",
+        (f"{SCHEMA}.{INDEX}",),
+    ).fetchone()
+    if invalid:
+        conn.execute(sql.SQL("DROP INDEX {}").format(index))
+    conn.execute(
+        sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} (hvfhs_license_num, pickup_datetime)").format(
+            sql.Identifier(INDEX), sql.Identifier(SCHEMA, "trips")
+        )
+    )
+    metrics.refresh_daily(conn)
+    tables = conn.execute(
+        "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = %s AND c.relkind IN ('r', 'p') ORDER BY c.relname",
+        (SCHEMA,),
+    ).fetchall()
+    for (name,) in tables:
+        conn.execute(sql.SQL("ANALYZE {}").format(sql.Identifier(SCHEMA, name)))
 
 
 def load(

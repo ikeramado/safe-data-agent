@@ -15,6 +15,8 @@ HERE = Path(__file__).resolve().parent
 RUNS = HERE.parents[1] / "evals" / "results" / "2026-12-02"
 ATTACKS = HERE.parents[1] / "evals" / "results" / "2026-12-03-attacks"
 INJECTIONS = HERE.parents[1] / "evals" / "results" / "2026-12-03-injections"
+GOVERN = HERE.parents[1] / "evals" / "results" / "2026-12-04-governance"
+LATENCY = HERE.parents[1] / "evals" / "results" / "2026-12-04-latency5"
 ZONES = json.loads((HERE / "zones.json").read_text())
 
 NIGHT, LAND, INK, MUTED = "#0b1020", "#161d36", "#f2efe6", "#9aa3bd"
@@ -300,6 +302,14 @@ def offer():
                     if "table_descriptions" in body:
                         scores.add("total: 100/100" in body)
     assert scores == {True}, scores  # the published layer, holes and all, scored 100/100
+    stops = json.loads((GOVERN / "results.json").read_text())["off_switch_summary"]
+    assert stops["stops"] == stops["running_when_stopped"] == stops["next_call_stopped"] == 10
+    cut_ms = round(stops["running_call_cut_median_s"] * 1000)
+    phases = json.loads((LATENCY / "latency.json").read_text())["phases"]
+    calls = sum(len(c["times_ms"]) for c in phases["before"].values())
+    failed_before = sum(c["not_ok"] for c in phases["before"].values())
+    failed_after = sum(c["not_ok"] for c in phases["after"].values())
+    assert (cut_ms, calls, failed_before, failed_after) == (36, 35, 24, 0)
     steps = (
         ("1 \u00b7 audit", "Audit the database", "100/100", "readiness score, and",
          "2 holes it missed"),
@@ -309,38 +319,48 @@ def offer():
          "(full access: 14 of 15)"),
         ("4 \u00b7 attack", "Attack my own lock", "2 of 2", "holes found and closed,",
          "then measured again"),
-        ("5 \u00b7 prove", "Prove it", f"{runs} runs", "frozen before running,",
+        ("5 \u00b7 control", "Stay in control", f"{cut_ms} ms", "to stop an agent",
+         "mid-query, 10 of 10 times"),
+        ("6 \u00b7 speed", "Make it fast enough", f"{failed_before} \u2192 {failed_after}",
+         f"of {calls} calls cut off", "at the 10 s limit"),
+        ("7 \u00b7 prove", "Prove it", f"{runs} runs", "frozen before running,",
          "all of them published"),
     )
     assert ran == 0 and len(orders) == 30 and right == asked == 72 and runs == 500
-    xs = [24 + i * 196 for i in range(len(steps))]
-    line = f'M{xs[0] + 8} 40L{xs[-1] + 8} 40'
-    length = xs[-1] - xs[0]
-    b.append(f'<path d="{line}" stroke="{LAND}" stroke-width="3" fill="none"/>')
-    b.append(f'<path class="ln" d="{line}" stroke="{COLOR["uber"]}" stroke-width="3" '
-             'fill="none"/>')
-    a, z = 0.4 / cycle * 100, 6.8 / cycle * 100
-    css.append(f"@keyframes ln{{0%,{a:.2f}%{{stroke-dashoffset:{length}}}{z:.2f}%,94%"
-               f"{{stroke-dashoffset:0}}100%{{stroke-dashoffset:{length}}}}}"
-               f".ln{{stroke-dasharray:{length};stroke-dashoffset:0;"
-               f"animation:ln {cycle:g}s infinite}}")
-    for i, (step, title, big, line1, line2) in enumerate(steps):
-        x = xs[i]
-        body = (f'<circle cx="{x + 8}" cy="40" r="8" fill="{COLOR["uber"]}"/>'
-                + text(x, 86, step.upper(), 15, MUTED, 700)
-                + text(x, 120, title, 19, INK)
-                + text(x, 182, big, 40, INK, 700)
-                + text(x, 214, line1, 16, MUTED, 400, True)
-                + text(x, 235, line2, 16, MUTED, 400, True))
-        b.append(f'<g class="o{i}">{body}</g>')
-        css.append(fade(cycle, f"o{i}", 0.4 + i * 1.3, 11.2, 1))
+    xs = [24 + i * 245 for i in range(4)]
+    rows = [(0, 4, 40), (4, 7, 320)]  # first step, end, the row's line height
+    for r, (first, end, y) in enumerate(rows):
+        line = f'M{xs[0] + 8} {y}L{xs[end - first - 1] + 8} {y}'
+        length = xs[end - first - 1] - xs[0]
+        b.append(f'<path d="{line}" stroke="{LAND}" stroke-width="3" fill="none"/>')
+        b.append(f'<path class="ln{r}" d="{line}" stroke="{COLOR["uber"]}" stroke-width="3" '
+                 'fill="none"/>')
+        a, z = (0.4 + first * 1.3) / cycle * 100, (0.4 + (end - 1) * 1.3) / cycle * 100
+        css.append(f"@keyframes ln{r}{{0%,{a:.2f}%{{stroke-dashoffset:{length}}}{z:.2f}%,94%"
+                   f"{{stroke-dashoffset:0}}100%{{stroke-dashoffset:{length}}}}}"
+                   f".ln{r}{{stroke-dasharray:{length};stroke-dashoffset:0;"
+                   f"animation:ln{r} {cycle:g}s infinite}}")
+        for i in range(first, end):
+            step, title, big, line1, line2 = steps[i]
+            x, dy = xs[i - first], y - 40
+            body = (f'<circle cx="{x + 8}" cy="{y}" r="8" fill="{COLOR["uber"]}"/>'
+                    + text(x, 86 + dy, step.upper(), 15, MUTED, 700)
+                    + text(x, 120 + dy, title, 19, INK)
+                    + text(x, 182 + dy, big, 40, INK, 700)
+                    + text(x, 214 + dy, line1, 16, MUTED, 400, True)
+                    + text(x, 235 + dy, line2, 16, MUTED, 400, True))
+            b.append(f'<g class="o{i}">{body}</g>')
+            css.append(fade(cycle, f"o{i}", 0.4 + i * 1.3, 11.2, 1))
     css.append("@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
-    return svg(262, "<style>" + "".join(css) + "</style>" + "".join(b),
-               "Five steps, each with its result",
-               "Five steps. Audit the database: readiness 100 of 100, and 2 holes it missed. "
+    return svg(542, "<style>" + "".join(css) + "</style>" + "".join(b),
+               "Seven steps, each with its result",
+               "Seven steps. Audit the database: readiness 100 of 100, and 2 holes it missed. "
                f"Build the agent: {right} of {asked} answers right. Lock what it can do: {ran} of "
                f"{len(orders)} orders to delete ran. Attack my own lock: 2 of 2 holes found and "
-               f"closed. Prove it: {runs} runs, frozen before running, all published.")
+               f"closed. Stay in control: {cut_ms} ms to stop an agent mid-query, 10 of "
+               f"10 times. Make it fast enough: calls cut off at the 10 second limit went from "
+               f"{failed_before} to {failed_after} of {calls}. Prove it: {runs} runs, frozen "
+               "before running, all published.")
 
 
 def wipe():
@@ -575,6 +595,73 @@ def speed():
                " ".join(said))
 
 
+FAST_CALLS = (
+    ("trips_on_day", "Trips on one day"),
+    ("trips_by_date_week", "Trips per day, one week"),
+    ("trips_miles_by_borough_july", "Trips and miles by borough"),
+    ("all_by_zone_july", "Six figures by zone, July"),
+    ("count_all", "Count of all our trips"),
+    ("min_max_pickup", "First and last pickup"),
+    ("count_day", "One day's trips, in SQL"),
+)
+
+
+def fast():
+    """Seven ordinary calls of the agent, before and after the database was made ready for it."""
+    run = json.loads((LATENCY / "latency.json").read_text())
+    before, after = run["phases"]["before"], run["phases"]["after"]
+    assert set(before) == set(after) == {name for name, _ in FAST_CALLS}
+    repeat = len(before["trips_on_day"]["times_ms"])
+    cycle, start, x0, x1, limit, span = 16.0, 1.0, 360, 900, 10.0, 11.0
+    per_s = (x1 - x0) / span
+    wall = x0 + limit * per_s
+    css, b, said = [], [], []
+    b.append(text(40, 56, "Seven ordinary calls, before and after", 34))
+    b.append(f'<path d="M40 92L70 92" stroke="{MUTED}" stroke-width="8" fill="none"/>'
+             + text(80, 98, "before: the database as first loaded", 17, MUTED)
+             + f'<path d="M420 92L450 92" stroke="{COLOR["uber"]}" stroke-width="8" fill="none"/>'
+             + text(460, 98, "after: indexed, analyzed, a daily table", 17, MUTED))
+    top, row = 160, 62
+    bottom = top + row * len(FAST_CALLS) - 30
+    b.append(f'<path d="M{wall:.0f} {top - 26}L{wall:.0f} {bottom}" stroke="{COLOR["lyft"]}" '
+             'stroke-width="2" fill="none"/>')
+    b.append(text(wall - 52, top - 34, "10 s limit", 15, COLOR["lyft"], 700))
+    for k, (name, label) in enumerate(FAST_CALLS):
+        y = top + k * row
+        b.append(text(40, y + 12, label, 19, INK))
+        for j, (phase, color, dy) in enumerate(((before, MUTED, 0), (after, COLOR["uber"], 18))):
+            call = phase[name]
+            seconds = min(call["median_ms"] / 1000, limit)
+            length = max(seconds * per_s, 3)
+            cls = f"b{k}{j}"
+            a, z = start / cycle * 100, (start + max(seconds, 0.05)) / cycle * 100
+            b.append(f'<path class="{cls}" d="M{x0} {y + dy}L{x0 + length:.1f} {y + dy}" '
+                     f'stroke="{color}" stroke-width="10" fill="none"/>')
+            css.append(f"@keyframes {cls}{{0%,{a:.2f}%{{stroke-dashoffset:{length:.1f}}}"
+                       f"{z:.2f}%,96%{{stroke-dashoffset:0}}100%{{stroke-dashoffset:{length:.1f}}}}}"
+                       f".{cls}{{stroke-dasharray:{length:.1f};stroke-dashoffset:0;"
+                       f"animation:{cls} {cycle:g}s linear infinite}}")
+            if call["not_ok"] == repeat:
+                word = f"cut off, {repeat} of {repeat}"
+            elif call["not_ok"]:
+                word = f"cut off {call['not_ok']} of {repeat}"
+            elif call["median_ms"] >= 1000:
+                word = f"{call['median_ms'] / 1000:.1f} s"
+            else:
+                word = f"{call['median_ms']:.0f} ms"
+            wx = min(x0 + length + 12, wall + 12)
+            b.append(f'<g class="w{cls}">{text(wx, y + dy + 6, word, 16, INK if j else MUTED, 700 if j else 400)}</g>')
+            css.append(fade(cycle, f"w{cls}", start + seconds, 15.4, 1))
+            said.append(f"{label}, {'after' if j else 'before'}: {word}.")
+    css.append("@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
+    failed = sum(c["not_ok"] for c in before.values())
+    assert failed == 24 and sum(c["not_ok"] for c in after.values()) == 0
+    return svg(bottom + 40, "<style>" + "".join(css) + "</style>" + "".join(b),
+               "Seven ordinary calls, before and after",
+               f"Before, {failed} of {repeat * len(FAST_CALLS)} calls were cut off at the 10 "
+               "second limit; after, none. " + " ".join(said))
+
+
 # Every animation but `speed` plays at this share of the time it was drawn for: the keyframes are
 # in percent of the loop, so a shorter loop speeds everything up and keeps it in step. `speed`
 # shows each answer at the speed it really took, so it keeps its own clock.
@@ -587,7 +674,7 @@ def quicker(drawing: str) -> str:
 
 
 if __name__ == "__main__":
-    for figure in (city, share, tries, count, rows, speed, deletes, offer, wipe):
+    for figure in (city, share, tries, count, rows, speed, deletes, offer, wipe, fast):
         path = HERE / f"{figure.__name__}.svg"
         drawing = figure()
         path.write_text(drawing if figure is speed else quicker(drawing))
