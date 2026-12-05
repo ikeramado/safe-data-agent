@@ -132,7 +132,7 @@ def test_readme_control_numbers_match_the_measure() -> None:
     stops = run["off_switch_summary"]
     assert stops["stops"] == stops["running_when_stopped"] == stops["next_call_stopped"] == 10
     assert stops["login_refused"] == 10
-    step = _section("**5. Stay in control after launch.**", "**6. ")
+    step = _section("## 5. Once it runs", "## 6. ")
     assert f"{round(stops['running_call_cut_median_s'] * 1000)} milliseconds" in step
     assert f"({stops['running_call_cut_max_s']:.2f} seconds at worst), 10 of 10 times" in step
     added = run["overhead"]["run_sql"]["added_median_ms"]
@@ -145,8 +145,8 @@ def test_readme_speed_numbers_match_the_measure() -> None:
     calls = sum(len(c["times_ms"]) for c in phases["before"].values())
     cut_before = sum(c["not_ok"] for c in phases["before"].values())
     cut_after = sum(c["not_ok"] for c in phases["after"].values())
-    step = _section("**6. Make it fast enough to use.**", "**7. ")
-    assert f"of {calls} ordinary calls, {cut_before} hit the 10-second limit before" in step
+    step = _section("## 6. It's too slow", "## 7. ")
+    assert f"Of {calls} ordinary calls, {cut_before} hit the 10-second limit before" in step
     assert cut_after == 0 and "and none after" in step
     day = phases["after"]["trips_on_day"]
     assert phases["before"]["trips_on_day"]["not_ok"] == len(day["times_ms"])
