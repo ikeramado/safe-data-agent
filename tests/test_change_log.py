@@ -64,6 +64,8 @@ def test_audit_table_and_grants(owner: psycopg.Connection, dsn: str) -> None:
         ("rows", "bigint", "YES"),
         ("sha256", "text", "YES"),
         ("detail", "text", "YES"),
+        ("query_id", "text", "YES"),
+        ("call_tag", "text", "YES"),
     ]
     guard.install(owner)  # again: nothing breaks
     for who in [security.SERVER_ROLE, *(security.role_for(c) for c in security.COMPANIES)]:

@@ -3,16 +3,18 @@
 import argparse
 import sys
 import unicodedata
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pglast
 import psycopg
+import snowflake.connector
+import snowflake.connector.errors
 
-from safe_data_agent import guard, load, security, snapshot
+from safe_data_agent import guard, load, readiness, security, sfwrites, snapshot, warehouse
 from safe_data_agent import pg as pglocal
-from safe_data_agent.server import MODES, make_server
+from safe_data_agent.server import MODES, WAREHOUSES, make_server
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -32,6 +34,19 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--trips", type=Path, required=True)
     p.add_argument("--zones", type=Path, required=True)
     p.add_argument("--manifest", type=Path, required=True)
+    p.add_argument(
+        "--warehouse",
+        choices=("postgres", "snowflake"),
+        default="postgres",
+        help="where the data goes; --dsn is the Postgres with the control tables either way",
+    )
+
+    p = sub.add_parser("readiness", help="score the database for an agent and store the report")
+    p.add_argument("--dsn", required=True)
+    p.add_argument("--warehouse", choices=("postgres", "snowflake"), default="postgres")
+
+    p = sub.add_parser("control", help="install the control tables and guards on a Postgres")
+    p.add_argument("--dsn", required=True)
 
     p = sub.add_parser("optimize", help="index and analyze the loaded data")
     p.add_argument("--dsn", required=True)
@@ -47,6 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("run-approved", help="run an approved request")
     p.add_argument("sha256")
     p.add_argument("--dsn", required=True)
+    p.add_argument("--warehouse", choices=("postgres", "snowflake"), default="postgres")
 
     p = sub.add_parser("snapshots", help="list snapshots")
     p.add_argument("--dsn", required=True)
@@ -54,6 +70,7 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("restore", help="restore a snapshot")
     p.add_argument("id", type=int)
     p.add_argument("--dsn", required=True)
+    p.add_argument("--warehouse", choices=("postgres", "snowflake"), default="postgres")
 
     p = sub.add_parser("stop", help="cut every agent off from the database")
     p.add_argument("--dsn", required=True)
@@ -80,6 +97,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=MODES, required=True)
     p.add_argument("--company", required=True)
     p.add_argument("--dsn", required=True)
+    p.add_argument("--warehouse", choices=WAREHOUSES, default="postgres")
+
+    p = sub.add_parser("reconcile", help="compare Snowflake's query history with the log")
+    p.add_argument("--warehouse", choices=("snowflake",), required=True)
+    p.add_argument("--dsn", required=True)
+    p.add_argument("--since", help="ISO time; default 24 hours ago")
     return parser
 
 
@@ -96,7 +119,51 @@ def _db(args: argparse.Namespace) -> int:
     return 0
 
 
+def _control(args: argparse.Namespace) -> int:
+    with psycopg.connect(args.dsn, autocommit=True) as conn:
+        guard.install(conn)
+    print("control installed")
+    return 0
+
+
+def _load_snowflake(args: argparse.Namespace) -> int:
+    config = warehouse.Config.from_env()
+    sf = warehouse.connect(config, "owner")
+    try:
+        counts = warehouse.load(sf, args.trips, args.zones, args.manifest)
+        warehouse.apply_security(sf, config)
+    finally:
+        sf.close()
+    with psycopg.connect(args.dsn, autocommit=True) as conn:
+        guard.install(conn)
+    for table, count in counts.items():
+        print(f"{table}: {count}")
+    return 0
+
+
+def _readiness(args: argparse.Namespace) -> int:
+    if args.warehouse == "snowflake":
+        config = warehouse.Config.from_env()
+        sf = warehouse.connect(config, "owner")
+        try:
+            results = readiness.score_snowflake(sf, config)
+        finally:
+            sf.close()
+        with psycopg.connect(args.dsn, autocommit=True) as conn:
+            return _report(conn, "snowflake", results)
+    with psycopg.connect(args.dsn, autocommit=True) as conn:
+        return _report(conn, "postgres", readiness.score(conn))
+
+
+def _report(conn: psycopg.Connection, name: str, results: list[readiness.Result]) -> int:
+    print(readiness.report(results))
+    readiness.store(conn, name, results)
+    return 0
+
+
 def _load(args: argparse.Namespace) -> int:
+    if args.warehouse == "snowflake":
+        return _load_snowflake(args)
     with psycopg.connect(args.dsn, autocommit=True) as conn:
         counts = load.load(conn, args.trips, args.zones, args.manifest)
         load.optimize(conn)
@@ -243,6 +310,32 @@ def _limits(conn: psycopg.Connection, args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_approved_snowflake(conn: psycopg.Connection, sha256: str) -> int:
+    row = conn.execute(
+        "SELECT statement FROM sda.approvals WHERE sha256 = %s AND approved_at IS NOT NULL "
+        "AND used_at IS NULL",
+        (sha256,),
+    ).fetchone()
+    if row is None:
+        return _fail(f"no approved, unused request with hash {sha256}")
+    sf = warehouse.connect(warehouse.Config.from_env(), "owner")
+    try:
+        print(f"rows: {sfwrites.run_approved(sf, conn, row[0])}")
+    finally:
+        sf.close()
+    return 0
+
+
+def _restore_snowflake(conn: psycopg.Connection, snapshot_id: int) -> int:
+    config = warehouse.Config.from_env()
+    sf = warehouse.connect(config, "owner")
+    try:
+        print(f"restored {sfwrites.restore(sf, conn, snapshot_id, config)} rows")
+    finally:
+        sf.close()
+    return 0
+
+
 def _run_approved(conn: psycopg.Connection, sha256: str) -> int:
     row = conn.execute(
         "SELECT statement FROM sda.approvals WHERE sha256 = %s AND approved_at IS NOT NULL "
@@ -257,21 +350,49 @@ def _run_approved(conn: psycopg.Connection, sha256: str) -> int:
 
 def _snapshots(conn: psycopg.Connection) -> int:
     rows = conn.execute(
-        "SELECT id, sha256, source_table, snapshot_table, row_count, taken_at "
+        "SELECT id, sha256, source_table, snapshot_table, row_count, taken_at, warehouse "
         "FROM sda.snapshots ORDER BY id"
     ).fetchall()
-    for sid, sha, source, copy, count, taken in rows:
-        print(f"{sid}  {source}  {count} rows  {copy}  {taken}  {sha}")
+    for sid, sha, source, copy, count, taken, where in rows:
+        print(f"{sid}  {source}  {count} rows  {copy}  {taken}  {sha}  {where}")
     return 0
 
 
 def _serve(args: argparse.Namespace) -> int:
+    if args.warehouse == "snowflake" and args.mode == "baseline":
+        return _fail("baseline mode runs on Postgres only: use --warehouse postgres")
     try:
-        server = make_server(args.mode, args.company, args.dsn)
-    except security.SecurityError as exc:
+        server = make_server(args.mode, args.company, args.dsn, args.warehouse)
+    except (security.SecurityError, ValueError) as exc:
         return _fail(str(exc))
     server.run("stdio")
     return 0
+
+
+def _reconcile(args: argparse.Namespace) -> int:
+    if args.since is None:
+        since = datetime.now(UTC) - timedelta(hours=24)
+    else:
+        try:
+            since = datetime.fromisoformat(args.since)
+        except ValueError:
+            return _fail(f"--since is not an ISO time: {args.since!r}")
+        if since.tzinfo is None:
+            since = since.replace(tzinfo=UTC)
+    with psycopg.connect(args.dsn, autocommit=True) as conn:
+        cursor = conn.execute(
+            "SELECT id, query_id, call_tag FROM sda.audit WHERE at >= %s ORDER BY id", (since,)
+        )
+        audit = [{"id": i, "query_id": q, "call_tag": t} for i, q, t in cursor.fetchall()]
+    result = warehouse.reconcile(warehouse.fetch_history(since), audit)
+    print(f"matched: {result['matched']}")
+    for h in result["not_logged"]:
+        tag = h.get("QUERY_TAG") or ""
+        line = f"not logged: {h['QUERY_ID']} {h['USER_NAME']} {h['QUERY_TYPE']} {tag}"
+        print(_safe(line.rstrip()))
+    for a in result["not_in_history"]:
+        print(_safe(f"not in history: {a['id']} {a['query_id']}"))
+    return 1 if result["not_logged"] or result["not_in_history"] else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -284,8 +405,14 @@ def main(argv: list[str] | None = None) -> int:
             return _db(args)
         if args.command == "load":
             return _load(args)
+        if args.command == "control":
+            return _control(args)
+        if args.command == "readiness":
+            return _readiness(args)
         if args.command == "serve":
             return _serve(args)
+        if args.command == "reconcile":
+            return _reconcile(args)
         with psycopg.connect(args.dsn, autocommit=True) as conn:
             if args.command == "pending":
                 return _pending(conn)
@@ -294,6 +421,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"approved {args.sha256} by {args.by}")
                 return 0
             if args.command == "run-approved":
+                if args.warehouse == "snowflake":
+                    return _run_approved_snowflake(conn, args.sha256)
                 return _run_approved(conn, args.sha256)
             if args.command == "stop":
                 print(f"stopped: {guard.stop(conn, args.by, args.reason)} sessions ended")
@@ -310,7 +439,16 @@ def main(argv: list[str] | None = None) -> int:
                 return _optimize(conn)
             if args.command == "snapshots":
                 return _snapshots(conn)
+            if args.warehouse == "snowflake":
+                return _restore_snowflake(conn, args.id)
             print(f"restored {snapshot.restore(conn, args.id)} rows")
             return 0
-    except (guard.Refused, snapshot.RestoreRefused, load.LoadError, psycopg.Error) as exc:
+    except (
+        guard.Refused,
+        snapshot.RestoreRefused,
+        load.LoadError,
+        warehouse.WarehouseError,
+        snowflake.connector.errors.Error,
+        psycopg.Error,
+    ) as exc:
         return _fail(str(exc))

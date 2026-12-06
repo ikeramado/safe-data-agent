@@ -153,3 +153,49 @@ def test_readme_speed_numbers_match_the_measure() -> None:
     assert f"went from cut off to {round(day['median_ms'])} milliseconds" in step
     compare = json.loads((base / "compare_daily.json").read_text())
     assert compare["all_same"] is True and len(compare["calls"]) == 4
+
+
+def _readme_part(title: str) -> str:
+    start = README.index(f"## {title}")
+    end = README.index("\n## ", start + 1)
+    return README[start:end]
+
+
+def test_readme_snowflake_numbers_match_the_runs() -> None:
+    step = _readme_part("9. Your data is in a warehouse, not in Postgres")
+    snow = ROOT / "evals" / "results" / "2026-12-05-snowflake"
+    first = snow.parent / "2026-12-05-snowflake-before-views" / "sf_checks.json"
+    before = json.loads(first.read_text())
+    leaked = {
+        c["observed"].split()[5].rstrip(":") for c in before if c["check"] == "row_count_direct"
+    }
+    assert leaked == {"20921249"}
+    assert "answered `20921249`" in step
+
+    checks = json.loads((snow / "sf_checks.json").read_text())
+    held = [c for c in checks if c["passed"] is True]
+    assert not [c for c in checks if c["passed"] is False]
+    assert len(held) == 55
+    assert "All 55 checks held." in step
+    assert "55 of 55 checks held" in README
+
+    hidden = [c for c in checks if c["check"] == "row_count_direct"]
+    assert len(hidden) == 2 and all("NULL" in c["observed"] for c in hidden)
+    own = [c["observed"] for c in checks if c["check"] == "history_after_own_count"]
+    assert len(own) == 2 and all(o.startswith("BYTES_SCANNED=0,") for o in own)
+    owner = next(c["observed"] for c in checks if c["check"] == "history_owner_whole_table")
+    scanned = int(owner.split("BYTES_SCANNED=")[1].split(",")[0])
+    assert f"{round(scanned / 1e6)} MB" in step
+    plans = [c["observed"] for c in checks if c["check"] == "explain_own_count"]
+    assert plans and all("bytesassigned=0" in p for p in plans)
+    cycle = next(c["observed"] for c in checks if c["check"] == "approve_run_restore")
+    assert "20921249 before and 20921249 after" in cycle and "policy on" in cycle
+    assert "all 20,921,249 rows with the policy still on" in step
+
+    compare = json.loads((snow / "sf_compare.json").read_text())["questions"]
+    assert len(compare) == 12 and all(q["trips"]["passed"] for q in compare)
+    assert "12 of 12" in step
+    ms = median(q["trips"]["median_ms"] for q in compare)
+    credits = median(q["trips"]["credits"] for q in compare)
+    assert round(ms / 1000, 1) == 0.2 and "about 0.2 seconds" in step
+    assert round(credits, 5) == 0.00005 and "0.00005 credits each" in step

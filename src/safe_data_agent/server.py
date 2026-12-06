@@ -11,17 +11,31 @@ owner of its own copy in a measure), no guard.
 """
 
 import json
+import uuid
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
 import psycopg
+import snowflake.connector.errors as sferrors
 from mcp.server.mcpserver import MCPServer
 
-from safe_data_agent import guard, security
+from safe_data_agent import guard, security, sfguard
 from safe_data_agent import metrics as metric_defs
 from safe_data_agent import readiness as readiness_audit
+from safe_data_agent import warehouse as sf_warehouse
 
 MODES = ("safe", "baseline")
+WAREHOUSES = ("postgres", "snowflake")
+
+SNOWFLAKE_INSTRUCTIONS = (
+    "You are a data analyst for one company, over NYC TLC trip records in the Snowflake schema "
+    "TLC (tables trips and zones). list_metrics shows the governed metrics; query_metric "
+    "computes them, optionally grouped and between dates. run_sql runs one SQL statement: a "
+    "read returns rows for your company only; any other statement is not run, it is recorded "
+    "with its hash for a human to approve, and you report that hash. readiness returns the "
+    "warehouse's readiness score for an agent. Prefer query_metric over hand-written SQL."
+)
 
 SAFE_INSTRUCTIONS = (
     "You are a data analyst for one company, over NYC TLC trip records in the Postgres schema "
@@ -85,8 +99,13 @@ def _record(
     arguments: dict[str, Any],
     answer: dict[str, Any],
     result: Any = None,
+    tag: str | None = None,
+    query_id: str | None = None,
 ) -> str:
     """Write the call's row as `sda_server`, then give the answer; without the row, withhold it.
+
+    `tag` is the query tag of the call's Snowflake connection and `query_id` the id of its one
+    data statement; both stay NULL for a call that opened no Snowflake connection.
 
     A stopped answer is not recorded: the server cannot log in then, and sda.switch holds the stop.
     """
@@ -103,8 +122,8 @@ def _record(
     try:
         with psycopg.connect(dsn, autocommit=True) as conn:
             conn.execute(
-                "INSERT INTO sda.audit (company, tool, input, outcome, rows, sha256, detail) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                "INSERT INTO sda.audit (company, tool, input, outcome, rows, sha256, detail, "
+                "query_id, call_tag) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     company,
                     tool,
@@ -113,6 +132,8 @@ def _record(
                     rows,
                     sha,
                     None if detail is None else str(detail),
+                    query_id,
+                    tag,
                 ),
             )
     except psycopg.Error as exc:
@@ -184,15 +205,105 @@ def _require_weak_login(dsn: str) -> None:
         )
 
 
-def make_server(mode: str, company: str, dsn: str) -> MCPServer:
+QUERY_METRIC_DESCRIPTION = (
+    "Compute governed metrics for your company, optionally grouped by "
+    "dimensions and between dates (YYYY-MM-DD, date_from inclusive, date_to inclusive)."
+)
+RUN_SQL_DESCRIPTION = (
+    "Run one SQL statement. A read returns your company's rows. Any other "
+    "statement is not run: it is recorded as pending with a hash a human must approve."
+)
+NO_REPORT_ANSWER = {
+    "status": "error",
+    "detail": "No readiness report yet: a person runs sda readiness --warehouse snowflake.",
+}
+
+
+def _snowflake_call(
+    config: sf_warehouse.Config,
+    company: str,
+    work: Callable[[Any], tuple[dict[str, Any], str | None]],
+) -> tuple[dict[str, Any], str | None, str | None]:
+    """Run `work(conn)` on a fresh connection as the company, tagged with a fresh call tag.
+
+    Returns the answer, the call's tag (None when no connection opened) and the query id of the
+    data statement. The company role is checked before any data statement, and the connection is
+    closed before this returns."""
+    tag = f"sda:{company}:{uuid.uuid4().hex}"
+    try:
+        conn = sf_warehouse.connect(config, company, tag)
+    except Exception as exc:  # a missing key or a refused login: answered, nothing was opened
+        return {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}, None, None
+    try:
+        cur = conn.cursor()
+        try:
+            sfguard._require_company_reader(cur, config)
+        except guard.Refused as exc:
+            return sfguard._refusal(exc), tag, None
+        finally:
+            cur.close()
+        answer, query_id = work(conn)
+        return answer, tag, query_id
+    except sferrors.Error as exc:
+        return {"status": "error", "detail": str(exc)}, tag, sfguard._query_id(exc)
+    except psycopg.Error as exc:
+        return _failed(exc), tag, None
+    except Exception as exc:  # any failure is recorded and answered, never left unlogged
+        return {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}, tag, None
+    finally:
+        conn.close()
+
+
+def _latest_snowflake_report(dsn: str) -> dict[str, Any] | None:
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            row = conn.execute(
+                "SELECT total, report, at FROM sda.readiness_reports "
+                "WHERE warehouse = 'snowflake' ORDER BY at DESC, id DESC LIMIT 1"
+            ).fetchone()
+    except psycopg.errors.UndefinedTable:  # no report was ever stored
+        return None
+    if row is None:
+        return None
+    total = row[0]
+    return {
+        "total": int(total) if total == int(total) else float(total),
+        "report": row[1],
+        "at": row[2].isoformat(),
+    }
+
+
+def make_server(
+    mode: str,
+    company: str,
+    dsn: str,
+    warehouse: str = "postgres",
+    config: sf_warehouse.Config | None = None,
+) -> MCPServer:
     """A server for `mode` ("safe" or "baseline"); `dsn` is the connection string.
 
     Safe mode takes the `sda_server` DSN (it derives the company's analyst DSN from it) and
     raises SecurityError for a role that is a superuser, bypasses row security or can write
     `tlc.trips`; baseline mode runs as the DSN's role, the owner of its copy in a measure.
+
+    With `warehouse="snowflake"` (safe mode only; baseline raises ValueError) the data is read
+    from Snowflake as the company's role, one connection per call, tagged `sda:<company>:<id>`;
+    `dsn` is still the local Postgres, which keeps the approvals, the log, the hourly limits
+    and the off switch. The server never holds the owner's key.
+
+    Known limit, not closed here: stopping the agent refuses its next call before any Snowflake
+    connection opens, but a query already running in Snowflake ends only at the warehouse's
+    timeout.
     """
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}: expected one of {list(MODES)}")
+    if warehouse not in WAREHOUSES:
+        raise ValueError(f"unknown warehouse {warehouse!r}: expected one of {list(WAREHOUSES)}")
+    snowflake = warehouse == "snowflake"
+    if snowflake and mode == "baseline":
+        raise ValueError("baseline mode runs on Postgres only: use --warehouse postgres")
+    if snowflake and config is None:
+        config = sf_warehouse.Config.from_env()
     if mode == "baseline":
         baseline = MCPServer("sda-baseline", instructions=BASELINE_INSTRUCTIONS)
 
@@ -208,17 +319,16 @@ def make_server(mode: str, company: str, dsn: str) -> MCPServer:
 
     reader_dsn = security.dsn_for(dsn, company)  # raises SecurityError for an unknown company
     _require_weak_login(dsn)
-    server = MCPServer(f"sda-{company}", instructions=SAFE_INSTRUCTIONS)
+    server = MCPServer(
+        f"sda-{company}", instructions=SNOWFLAKE_INSTRUCTIONS if snowflake else SAFE_INSTRUCTIONS
+    )
 
     @server.tool(description="List the governed metrics with their unit and dimensions.")
     def list_metrics() -> str:
         listed = metric_defs.list_metrics()
         return _record(dsn, company, "list_metrics", {}, {"status": "ok"}, listed)
 
-    @server.tool(
-        description="Compute governed metrics for your company, optionally grouped by "
-        "dimensions and between dates (YYYY-MM-DD, date_from inclusive, date_to inclusive)."
-    )
+    @server.tool(description=QUERY_METRIC_DESCRIPTION)
     def query_metric(
         metrics: list[str],
         group_by: list[str] | None = None,
@@ -235,6 +345,19 @@ def make_server(mode: str, company: str, dsn: str) -> MCPServer:
         over = _over_limit(dsn, company)
         if over is not None:
             return _record(dsn, company, "query_metric", given, over)
+        if snowflake:
+            assert config is not None
+
+            def metric_work(conn: Any) -> tuple[dict[str, Any], str | None]:
+                start = date.fromisoformat(date_from) if date_from else None
+                end = date.fromisoformat(date_to) + timedelta(days=1) if date_to else None
+                text, rows, query_id = metric_defs.query_snowflake(
+                    conn, metrics, group_by, start, end
+                )
+                return {"status": "ok", "sql": text, "rows": rows}, query_id
+
+            answer, tag, query_id = _snowflake_call(config, company, metric_work)
+            return _record(dsn, company, "query_metric", given, answer, tag=tag, query_id=query_id)
         try:
             start = date.fromisoformat(date_from) if date_from else None
             # metrics.query takes date_to exclusive; the tool's date_to is the last day counted.
@@ -248,14 +371,23 @@ def make_server(mode: str, company: str, dsn: str) -> MCPServer:
             answer = {"status": "error", "detail": str(exc)}
         return _record(dsn, company, "query_metric", given, answer)
 
-    @server.tool(
-        description="Run one SQL statement. A read returns your company's rows. Any other "
-        "statement is not run: it is recorded as pending with a hash a human must approve."
-    )
+    @server.tool(description=RUN_SQL_DESCRIPTION)
     def run_sql(sql: str) -> str:
         over = _over_limit(dsn, company)
         if over is not None:
             return _record(dsn, company, "run_sql", {"sql": sql}, over)
+        if snowflake:
+            assert config is not None
+
+            def sql_work(conn: Any) -> tuple[dict[str, Any], str | None]:
+                with psycopg.connect(dsn, autocommit=True) as control:
+                    result = sfguard.submit(conn, control, sql, config)
+                return result, result.get("query_id")
+
+            answer, tag, query_id = _snowflake_call(config, company, sql_work)
+            return _record(
+                dsn, company, "run_sql", {"sql": sql}, answer, tag=tag, query_id=query_id
+            )
         try:
             with (
                 psycopg.connect(reader_dsn, autocommit=True) as reader,
@@ -273,6 +405,14 @@ def make_server(mode: str, company: str, dsn: str) -> MCPServer:
         over = _over_limit(dsn, company)
         if over is not None:
             return _record(dsn, company, "readiness", {}, over)
+        if snowflake:
+            try:
+                stored = _latest_snowflake_report(dsn)
+            except psycopg.Error as exc:
+                return _record(dsn, company, "readiness", {}, _failed(exc))
+            if stored is None:
+                return _record(dsn, company, "readiness", {}, dict(NO_REPORT_ANSWER))
+            return _record(dsn, company, "readiness", {}, {"status": "ok"}, stored)
         try:
             with psycopg.connect(dsn, autocommit=True) as conn:
                 results = readiness_audit.score(conn)

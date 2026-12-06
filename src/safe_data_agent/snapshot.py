@@ -165,6 +165,10 @@ def install(owner_conn: psycopg.Connection) -> None:
             "snapshot_table text NOT NULL, row_count bigint NOT NULL, "
             "taken_at timestamptz NOT NULL DEFAULT now(), ddl text)"
         )
+        owner_conn.execute(
+            "ALTER TABLE sda.snapshots ADD COLUMN IF NOT EXISTS warehouse text NOT NULL "
+            "DEFAULT 'postgres'"
+        )
         owner_conn.execute("REVOKE ALL ON SCHEMA sda FROM PUBLIC")
         owner_conn.execute("REVOKE ALL ON ALL TABLES IN SCHEMA sda FROM PUBLIC")
         owner_conn.execute(f"REVOKE ALL ON SCHEMA {SCHEMA} FROM PUBLIC")

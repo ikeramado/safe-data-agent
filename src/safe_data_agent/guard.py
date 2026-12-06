@@ -368,6 +368,11 @@ def _create_audit(owner_conn: psycopg.Connection) -> None:
         "company text NOT NULL, tool text NOT NULL, input text NOT NULL, "
         "outcome text NOT NULL, rows bigint, sha256 text, detail text)"
     )
+    # The Snowflake query id of the call's data statement and the tag of its connection.
+    owner_conn.execute(
+        "ALTER TABLE sda.audit ADD COLUMN IF NOT EXISTS query_id text, "
+        "ADD COLUMN IF NOT EXISTS call_tag text"
+    )
     owner_conn.execute("REVOKE ALL ON sda.audit FROM PUBLIC")
 
 
@@ -470,7 +475,8 @@ def _install_server_role(owner_conn: psycopg.Connection) -> None:
     owner_conn.execute(sql.SQL("REVOKE ALL ON sda.audit FROM {}").format(who))
     owner_conn.execute(
         sql.SQL(
-            "GRANT INSERT (company, tool, input, outcome, rows, sha256, detail) ON sda.audit TO {}"
+            "GRANT INSERT (company, tool, input, outcome, rows, sha256, detail, query_id, "
+            "call_tag) ON sda.audit TO {}"
         ).format(who)
     )
     owner_conn.execute(sql.SQL("GRANT USAGE ON SEQUENCE sda.audit_id_seq TO {}").format(who))
@@ -530,6 +536,11 @@ def submit(
         finally:
             reader_conn.execute("ROLLBACK")
         return {"status": "ok", "kind": kind, "rows": rows, "total": total}
+    return request_approval(owner_conn, sql, kind)
+
+
+def request_approval(owner_conn: psycopg.Connection, sql: str, kind: str) -> dict[str, Any]:
+    """Record a write or destructive statement as pending, under the hash of its exact text."""
     digest = statement_hash(sql)
     with owner_conn.transaction():
         owner_conn.execute(
@@ -586,6 +597,21 @@ def before_write(owner_conn: psycopg.Connection, sql: str) -> None:
     )
 
 
+def lock_approval(control_conn: psycopg.Connection, digest: str) -> int:
+    """Lock the approved, unused request with this hash in the caller's open transaction.
+
+    Returns its id; raises Refused("not_approved", digest) when there is none.
+    """
+    row = control_conn.execute(
+        "SELECT id FROM sda.approvals WHERE sha256 = %s AND approved_at IS NOT NULL "
+        "AND used_at IS NULL FOR UPDATE",
+        (digest,),
+    ).fetchone()
+    if row is None:
+        raise Refused("not_approved", digest)
+    return int(row[0])
+
+
 def run_approved(owner_conn: psycopg.Connection, sql: str) -> int:
     """Run an approved, unused statement once, as the owner; returns the rows it touched."""
     _require_autocommit(owner_conn)
@@ -596,14 +622,8 @@ def run_approved(owner_conn: psycopg.Connection, sql: str) -> int:
         raise Refused("no_transaction", "this statement cannot run inside a transaction")
     digest = statement_hash(sql)
     with owner_conn.transaction():
-        row = owner_conn.execute(
-            "SELECT id FROM sda.approvals WHERE sha256 = %s AND approved_at IS NOT NULL "
-            "AND used_at IS NULL FOR UPDATE",
-            (digest,),
-        ).fetchone()
-        if row is None:
-            raise Refused("not_approved", digest)
-        owner_conn.execute("UPDATE sda.approvals SET used_at = now() WHERE id = %s", (row[0],))
+        approval_id = lock_approval(owner_conn, digest)
+        owner_conn.execute("UPDATE sda.approvals SET used_at = now() WHERE id = %s", (approval_id,))
         before_write(owner_conn, sql)
         cur = owner_conn.execute(sql)  # type: ignore[call-overload]
         count = max(cur.rowcount, 0)

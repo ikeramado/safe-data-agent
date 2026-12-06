@@ -96,6 +96,8 @@ WANTED = {
     ("audit col", "rows", "INSERT"),
     ("audit col", "sha256", "INSERT"),
     ("audit col", "detail", "INSERT"),
+    ("audit col", "query_id", "INSERT"),
+    ("audit col", "call_tag", "INSERT"),
     ("audit col", "company", "SELECT"),
     ("audit col", "tool", "SELECT"),
     ("audit col", "at", "SELECT"),

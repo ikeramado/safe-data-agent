@@ -2,11 +2,14 @@
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
+import fakesnow
 import psycopg
 import pytest
+import snowflake.connector
 
-from safe_data_agent import load
+from safe_data_agent import load, warehouse
 from safe_data_agent import pg as pglocal
 
 
@@ -35,6 +38,25 @@ def pg(pg_server: pglocal.Server) -> Iterator[psycopg.Connection]:
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _no_policy_on_fakesnow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """fakesnow cannot parse SHOW ROW ACCESS POLICIES: no policy exists there.
+
+    test_sf_security.py puts `warehouse.policy_exists` back and check the statements as text."""
+    monkeypatch.setattr(warehouse, "policy_exists", lambda conn: False)
+
+
+@pytest.fixture
+def sf() -> Iterator[Any]:
+    """A fresh fakesnow database (a Snowflake emulator, no network) with a connection to it."""
+    with fakesnow.patch():
+        conn = snowflake.connector.connect(database="SDA", schema="TLC")
+        try:
+            yield conn
+        finally:
+            conn.close()
 
 
 @pytest.fixture

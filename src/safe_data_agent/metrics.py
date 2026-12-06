@@ -46,6 +46,8 @@ class Metric:
     description: str
     unit: str
     daily: str = ""  # the same aggregate over tlc.daily (alias t)
+    snowflake: str = ""  # replaces `expression` on Snowflake when Snowflake does not take it
+    snowflake_daily: str = ""  # replaces `daily` on Snowflake, likewise
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,8 @@ class Dimension:
     description: str
     needs_zones: bool = False
     daily: str = ""  # the same over tlc.daily (alias t) and tlc.zones (alias z)
+    snowflake: str = ""  # replaces `expression` on Snowflake when Snowflake does not take it
+    snowflake_daily: str = ""  # replaces `daily` on Snowflake, likewise
 
 
 METRICS: dict[str, Metric] = {
@@ -232,6 +236,82 @@ def query(
     text = statement.as_string(conn)
     rows = conn.execute(statement, params).fetchall()
     return text, rows
+
+
+def build_snowflake(
+    metrics: list[str],
+    group_by: list[str] | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    source: str = "trips",
+) -> tuple[str, list[Any]]:
+    """The same statement as `build`, as plain text for Snowflake, with the dates as `%s`.
+
+    Names are unquoted (Snowflake stores them upper case). An expression Snowflake does not
+    take is replaced in the `snowflake` fields of `Metric` and `Dimension`.
+    """
+    if source not in ("trips", DAILY):
+        raise MetricError(f"unknown source {source!r}")
+    daily = source == DAILY
+    group_by = list(group_by or [])
+    if not metrics:
+        raise MetricError(f"no metric asked for; valid: {', '.join(METRICS)}")
+    _check("metric", metrics, METRICS)
+    _check("dimension", group_by, DIMENSIONS)
+
+    def pick(item: Metric | Dimension) -> str:
+        if daily:
+            return item.snowflake_daily or item.daily
+        return item.snowflake or item.expression
+
+    dims = [DIMENSIONS[n] for n in dict.fromkeys(group_by)]
+    names = list(dict.fromkeys(metrics))
+    select = [f"{pick(d)} AS {d.name}" for d in dims]
+    select += [f"{pick(METRICS[n])} AS {n}" for n in names]
+    text = f"SELECT {', '.join(select)} FROM tlc.{source} t"
+    if any(d.needs_zones for d in dims):
+        text += " LEFT JOIN tlc.zones z ON t.pu_location_id = z.location_id"
+
+    params: list[Any] = []
+    where = []
+    column = "t.pickup_date" if daily else "t.pickup_datetime"
+    if date_from is not None:
+        where.append(column + " >= %s")
+        params.append(date_from if daily else datetime.combine(date_from, time.min))
+    if date_to is not None:
+        where.append(column + " < %s")
+        params.append(date_to if daily else datetime.combine(date_to, time.min))
+    if where:
+        text += " WHERE " + " AND ".join(where)
+    position = ", ".join(str(i + 1) for i in range(len(dims)))
+    if dims:
+        text += f" GROUP BY {position}"
+    text += " HAVING count(*) > 0"
+    if dims:
+        text += f" ORDER BY {position}"
+    return text, params
+
+
+def query_snowflake(
+    conn: Any,
+    metrics: list[str],
+    group_by: list[str] | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> tuple[str, list[tuple[Any, ...]], str]:
+    """Run the metrics on a Snowflake connection; returns the text, the rows and the query id.
+
+    Reads tlc.daily when it exists, else tlc.trips. Unknown names raise MetricError first.
+    """
+    from safe_data_agent import warehouse  # warehouse imports this module
+
+    build_snowflake(metrics, group_by, date_from, date_to)  # refuses unknown names first
+    source = DAILY if warehouse.daily_exists(conn) else "trips"
+    text, params = build_snowflake(metrics, group_by, date_from, date_to, source)
+    cur = conn.cursor()
+    cur.execute(text, params)
+    rows = cur.fetchall()
+    return text, rows, cur.sfqid
 
 
 def daily_exists(conn: psycopg.Connection) -> bool:

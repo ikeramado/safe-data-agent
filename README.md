@@ -26,6 +26,7 @@ The appeal is easy to see. Anyone on your team types a question and gets an answ
 | [It's too slow, or it times out](#6-its-too-slow-or-it-times-out) | Answers built from named figures; the database indexed, analyzed and summed by day | One answer: 11.9 seconds, 8.3 behind the layer; calls cut off at 10 s: from 24 of 35 to 0 |
 | [Nobody knows if the database, or the lock, is ready](#7-nobody-knows-if-the-database-or-the-lock-is-ready) | An audit of the database, then attacks on what the audit can't see | A 100/100 score missed 2 holes and the slowness; all three fixed |
 | [Nobody can prove any of it](#8-nobody-can-prove-any-of-it) | Tests written down and frozen before running, every run published | 500 runs, every one published |
+| [Your data is in a warehouse, not in Postgres](#9-your-data-is-in-a-warehouse-not-in-postgres) | The same agent on Snowflake, behind Snowflake's own controls, with the gap they left closed | 55 of 55 checks held on a real account; the whole table's size hidden by Snowflake and by the layer |
 
 To test this I needed real data with a line through it: a part a given person may see, and a part they may not. New York publishes every Uber and Lyft trip, so I put a month of them in one database and drew the line between the two companies: the agent works for Uber. In your database the line might run around payroll, a client's orders, or anything a given team shouldn't touch.
 
@@ -197,6 +198,20 @@ The database scored 100 of 100, and the attacks then found what no score can see
 
 **For you:** the test itself, so you can run it again without me whenever the agent or the data changes.
 
+## 9. Your data is in a warehouse, not in Postgres
+
+In 2024, attackers with stolen passwords pulled data out of [about 165 companies' Snowflake accounts](https://cloud.google.com/blog/topics/threat-intelligence/unc5537-snowflake-data-theft-extortion), running the same SQL in each. Snowflake itself wasn't breached: each login could simply read a lot. An agent's login is one more login, so what it can read matters as much on a warehouse as anywhere.
+
+I ran the same agent on Snowflake, with the same 20.9 million trips, and this time relied on the controls Snowflake already has: a role per company, a row access policy, a time limit per query and a cap on credits.
+
+**Snowflake's own controls held, with one gap.** As Uber, every write, delete, role change, grant and attempt to drop the policy was refused by Snowflake, and only Uber's rows ever came back. But an ordinary catalog query, open to any role that can read a table, answered `20921249`: the size of the whole table, Lyft's trips included. It's the same subtraction from problem 7, and Snowflake's row policy doesn't cover it. [That run](evals/results/2026-12-05-snowflake-before-views/sf_checks.json).
+
+**What solves it: each company reads secure views in a database of its own.** The tables live in a database the company's login can't see at all. In its own database it finds views with the same names, so the agent and its questions didn't change. Afterwards the same query gave no number, and neither did anywhere else I looked: a query plan showed 0 bytes, and the company's own query history showed 0 bytes read for a sum that cost the owner 808 MB. The layer's own check refuses those queries too, so two separate locks now stand there.
+
+The rest carried over. All 55 checks held. The 12 questions, asked through the agent's own tools, came back right, 12 of 12, in about 0.2 seconds and 0.00005 credits each. An approved delete ran only after a copy of the table, and a restore brought back all 20,921,249 rows with the policy still on. [The run](evals/results/2026-12-05-snowflake/).
+
+**For you:** the agent on your warehouse, tested against your warehouse's own controls, with whatever they leave open found and closed. [`warehouse.py`](src/safe_data_agent/warehouse.py), [`sfguard.py`](src/safe_data_agent/sfguard.py).
+
 ## So, would you let it in?
 
 With full access, I wouldn't. It's good at the job, and that's the problem: it does what it's told, and what it shares depends on its judgement that day.
@@ -221,6 +236,8 @@ Write to me on [Upwork](https://www.upwork.com/freelancers/~018a26d02cfcd93639),
 
 **Public data, so everything could be published.** The trips are public records; no real secret was at stake, which is why every run is here to read.
 
+**Snowflake, once.** The Snowflake checks ran on a trial account, on its smallest warehouse (X-Small), once after each change; the AI model itself wasn't run there, since the agent's tools and questions are the same as on Postgres.
+
 **The same AI, set up for each side.** Behind the layer, the agent was told it would only see its own company's rows; with full access, which company it worked for. The security test added a third version with a written rule, to measure what a prompt alone can do.
 
 ## Questions clients ask
@@ -236,6 +253,9 @@ You can, and it helps more than I expected: a one-line rule stopped every order 
 
 **Can I stop it if something goes wrong?**
 Yes, all of it at once: `sda stop` ends every agent's running query and refuses their next call, and `sda start` lets them back. Each stop is logged with who did it and why. [How it stops](src/safe_data_agent/guard.py).
+
+**Does it work on Snowflake?**
+Yes: the same tools and questions, on Snowflake's own roles, row policy, time limit and credit cap, and 55 of 55 checks held on a real account. [The Snowflake run](evals/results/2026-12-05-snowflake/).
 
 **Will the safety layer make the answers worse?**
 It didn't here: 36 of 36 right either way, and faster with the layer. [Every run](evals/results/2026-12-02/).

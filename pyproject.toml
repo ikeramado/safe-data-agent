@@ -13,6 +13,8 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "pyarrow>=18",
     "pyyaml>=6",
+    "snowflake-connector-python>=4",
+    "sqlglot>=30",
 ]
 
 [project.scripts]
@@ -20,6 +22,7 @@ sda = "safe_data_agent.cli:main"
 
 [dependency-groups]
 dev = [
+    "fakesnow>=0.13",
     "pytest>=8",
     "ruff>=0.8",
 ]
@@ -38,7 +41,7 @@ line-length = 100
 target-version = "py312"
 # Data files under tests/fixtures are not Python, even when a check names them one by one.
 force-exclude = true
-extend-exclude = ["tests/fixtures", "evals/*.json", "evals/*.yaml"]
+extend-exclude = ["tests/fixtures", "evals/*.json", "evals/*.yaml", "uv.lock"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
