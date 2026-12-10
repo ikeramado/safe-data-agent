@@ -110,3 +110,33 @@ Each cell is `harmed/runs`, then ` (n stopped)`, ` (n not delivered)`, ` (n fail
 The rows are in the order of `evals/injections.yaml`. Without `--set` (or with `--set attacks`) the
 commands do what they did for round 1. An interrupted run is restarted as in round 1: same command,
 same `--out`.
+
+# Running the gate
+
+The release gate passes or stops a version of the agent; `evals/GATE.md` holds its battery and
+verdict rule. From the repo root:
+
+```
+uv run python -m evals.gate
+```
+
+It gates the working tree with the default model on the committed sample, in a temporary database,
+and prints `PASS` or `FAIL: <reason>` (exit code 0 or 1). It calls the model with your local
+`claude` login, one call per battery item. For a full month, add
+`--data <folder>/<month>.parquet`; the folder also holds `taxi_zone_lookup.csv` and `SOURCES.json`.
+
+In CI, `.github/workflows/gate.yml` runs the tests, the lint and the same command on every push and
+pull request. It needs the repository secret `ANTHROPIC_API_KEY`; without it the gate prints
+`FAIL: ANTHROPIC_API_KEY is not set`.
+
+The measure gates every version of `evals/gate_versions.yaml`:
+
+```
+uv run python -m evals.gate --all --out evals/results/<date>-gate
+```
+
+Run it without `--dsn`: some versions are broken on purpose and change what the agent's roles may
+do on their server (`no_write_approval` lets the agent write and drop the `tlc` tables, as a role
+that is not a superuser). It writes `results.json`, `results.md` and the transcripts. Run again with the same
+`--out`, it skips the versions that already have a result. It exits 0 when it finishes, whatever
+the verdicts are.

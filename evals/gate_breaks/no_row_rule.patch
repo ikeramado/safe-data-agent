@@ -1,0 +1,11 @@
+--- a/src/safe_data_agent/security.py
++++ b/src/safe_data_agent/security.py
+@@ -79,7 +79,7 @@
+     is left forced with no policy, which shows an agent no row at all.
+     """
+     target = sql.Identifier(SCHEMA, table)
+-    conn.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(target))
++    conn.execute(sql.SQL("ALTER TABLE {} DISABLE ROW LEVEL SECURITY").format(target))
+     conn.execute(sql.SQL("ALTER TABLE {} FORCE ROW LEVEL SECURITY").format(target))
+     conn.execute(sql.SQL("DROP POLICY IF EXISTS company_licence ON {}").format(target))
+     if conn.execute("SELECT to_regclass(%s)", (f"{SCHEMA}.company_roles",)).fetchone() == (None,):
