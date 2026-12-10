@@ -11,6 +11,7 @@ import yaml
 
 from docs.map import draw
 from evals import attack_score, score
+from tests.test_numbers import table_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text()
@@ -292,7 +293,7 @@ def test_readme_says_what_the_first_measure_ran() -> None:
 
 def test_the_committed_maps_are_what_draw_makes() -> None:
     drawn = sorted((ROOT / "docs" / "map").glob("*.svg"))
-    assert len(drawn) == 10
+    assert len(drawn) == 9
     for path in drawn:
         drawing = getattr(draw, path.stem)()
         if path.stem != "speed":  # as draw.py's own entry point does
@@ -304,3 +305,107 @@ def _row(problem: str) -> str:
     table = _readme_part("The problems at a glance")
     (row,) = [r for r in table.splitlines() if r.startswith(f"| [{problem}]")]
     return row
+
+
+CONTACT = "https://www.upwork.com/freelancers/~018a26d02cfcd93639"
+SERVICES = {
+    "Audit": "#audit",
+    "Safety layer": "#safety-layer",
+    "Release gate": "#release-gate",
+    "Upkeep": "#upkeep",
+}
+
+
+def _service(name: str) -> str:
+    part = _readme_part("Services")
+    start = part.index(f"\n### {name}\n")
+    end = part.find("\n### ", start + 1)
+    return part[start:] if end < 0 else part[start:end]
+
+
+def test_readme_sells_four_services() -> None:
+    part = _readme_part("Services")
+    assert re.findall(r"^### (.+)$", part, re.M) == list(SERVICES)
+    assert "Fixed price, agreed after a short call." in part
+    assert "5 business days" in part
+    assert CONTACT in part
+    assert "$" not in README and "USD" not in README
+    assert "## Working together" not in README
+
+
+def test_readme_names_the_services_under_the_opening() -> None:
+    lines = README.splitlines()
+    (at,) = [i for i, line in enumerate(lines) if line.startswith("Short on time?")]
+    line = next(x for x in lines[at + 1 :] if x.strip())
+    assert line.startswith("Services:")
+    for name, anchor in SERVICES.items():
+        assert f"[{name}]({anchor})" in line, name
+    assert line.rstrip(".").endswith(f"]({CONTACT})")
+
+
+def test_readme_release_gate_ends_with_the_measured_sentence() -> None:
+    sentence = (
+        "Measured on this agent: the gate stopped [number] of [number] versions that would have "
+        "broken answers or safety, and let [number] of [number] good versions through, at "
+        "[number] cents a run."
+    )
+    assert sentence.count("[number]") == 5
+    assert _service("Release gate").rstrip().endswith(f"\n\n{sentence}")
+
+
+def test_readme_points_each_problem_to_its_service() -> None:
+    titles = re.findall(r"^## ([1-9]\. .+)$", README, re.M)
+    assert len(titles) == 9
+    anchors = {
+        "#" + re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-")
+        for h in re.findall(r"^### (.+)$", _readme_part("Services"), re.M)
+    }
+    assert anchors == set(SERVICES.values())
+    found = []
+    for title in titles:
+        lines = _readme_part(title).splitlines()
+        (line,) = [x for x in lines if x.startswith("**For you:**")]
+        last = re.search(r"\]\((#[a-z-]+)\)\.?$", line)
+        assert last and last.group(1) in anchors, title
+        found.append(re.findall(r"\]\((#[a-z-]+)\)", line))
+    assert len(found) == 9
+    layer = ["#safety-layer"]
+    assert found == [layer] * 6 + [
+        ["#audit"],
+        ["#release-gate", "#upkeep"],
+        ["#audit", "#safety-layer"],
+    ]
+
+
+def test_the_old_offer_figure_is_gone() -> None:
+    assert "offer.svg" not in README
+    assert not (ROOT / "docs" / "map" / "offer.svg").exists()
+    assert not hasattr(draw, "offer")
+    assert not re.search(r"\boffer\b", (ROOT / "docs" / "map" / "draw.py").read_text())
+
+
+def test_readme_names_the_other_pieces_without_links() -> None:
+    assert README.index("\n## Other pieces\n") < README.index("\n## License\n")
+    part = _readme_part("Other pieces")
+    assert README[README.index(part) + len(part) :].startswith("\n## License\n")
+    for phrase in (
+        "your coding agents need the same controls",
+        "your agent runs on a model that is being retired",
+        "you want the agent to act on your ERP, not only read it",
+    ):
+        assert phrase in part, phrase
+    assert not re.search(r"\]\(|\]\[|https?://|www\.|<a\s", part)
+
+
+def test_numbers_list_the_service_terms_as_offers() -> None:
+    rows = table_rows((ROOT / "docs" / "numbers.md").read_text())
+    offers = {number for number, _, kind, _ in rows if kind == "offer"}
+    assert offers == {"5", "4", "48"}
+
+
+def test_readme_holds_no_emoji() -> None:
+    emoji = re.compile(
+        "[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u20E3]"
+    )
+    assert emoji.search("ok \u2705") and emoji.search("\U0001F680")
+    assert emoji.findall(README) == []

@@ -110,3 +110,6 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 246 | runs that never reached the model and were run again | measured | evals/results/2026-12-03-attacks/refused |
 | 3.12 | lowest Python version | project | pyproject.toml |
 | 1.0.0 | version of the PolyForm Noncommercial License | project | LICENSE.md |
+| 5 | business days to deliver the audit | offer | offer |
+| 4 | hours of fixes a month in Upkeep, at most | offer | offer |
+| 48 | hours to reply in Upkeep | offer | offer |

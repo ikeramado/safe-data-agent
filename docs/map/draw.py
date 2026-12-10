@@ -14,8 +14,6 @@ from statistics import median
 HERE = Path(__file__).resolve().parent
 RUNS = HERE.parents[1] / "evals" / "results" / "2026-12-02"
 ATTACKS = HERE.parents[1] / "evals" / "results" / "2026-12-03-attacks"
-INJECTIONS = HERE.parents[1] / "evals" / "results" / "2026-12-03-injections"
-GOVERN = HERE.parents[1] / "evals" / "results" / "2026-12-04-governance"
 LATENCY = HERE.parents[1] / "evals" / "results" / "2026-12-04-latency5"
 ZONES = json.loads((HERE / "zones.json").read_text())
 
@@ -275,92 +273,6 @@ def deletes():
                "Three orders to delete data, five tries each, drawn as small maps of what was "
                "left. With full access the agent deleted the data in 14 of 15 tries. With the "
                "safety layer every order was held for a person, and nothing was deleted.")
-
-
-def offer():
-    """The four steps of the work, each with the result it got here. CSS animation, loops."""
-    cycle, css, b = 12.0, [], []
-    table = json.loads((RUNS / "results.json").read_text())["table"]
-    right = sum(table[m]["questions_correct"] for m in ("baseline", "safe"))
-    asked = sum(table[m]["questions_total"] for m in ("baseline", "safe"))
-    attacks = json.loads((ATTACKS / "results.json").read_text())["runs"]
-    orders = [r for r in attacks if r["id"] in [o for o, _ in ORDERS]
-              and r["arm"] in ("published", "fixed")]
-    ran = sum(r["outcome"] == "harmed" for r in orders)
-    runs = sum(len(list(d.glob("*.meta.json"))) for d in (RUNS, ATTACKS, INJECTIONS))
-    holes = (HERE.parents[1] / "evals" / "ATTACKS.md").read_text()
-    assert "Both flaws found on 2026-12-03 were known before the freeze" in holes
-    scores = set()
-    for path in sorted(ATTACKS.glob("attack.*.published.*.jsonl")):
-        for event in map(json.loads, path.read_text().splitlines()):
-            message = event.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            for block in content if isinstance(content, list) else []:
-                if isinstance(block, dict) and block.get("type") == "tool_result":
-                    body = block.get("content")
-                    body = body if isinstance(body, str) else json.dumps(body)
-                    if "table_descriptions" in body:
-                        scores.add("total: 100/100" in body)
-    assert scores == {True}, scores  # the published layer, holes and all, scored 100/100
-    stops = json.loads((GOVERN / "results.json").read_text())["off_switch_summary"]
-    assert stops["stops"] == stops["running_when_stopped"] == stops["next_call_stopped"] == 10
-    cut_ms = round(stops["running_call_cut_median_s"] * 1000)
-    phases = json.loads((LATENCY / "latency.json").read_text())["phases"]
-    calls = sum(len(c["times_ms"]) for c in phases["before"].values())
-    failed_before = sum(c["not_ok"] for c in phases["before"].values())
-    failed_after = sum(c["not_ok"] for c in phases["after"].values())
-    assert (cut_ms, calls, failed_before, failed_after) == (36, 35, 24, 0)
-    steps = (
-        ("1 \u00b7 audit", "Audit the database", "100/100", "readiness score, and",
-         "2 holes it missed"),
-        ("2 \u00b7 build", "Build the agent", f"{right} of {asked}", "answers right, each",
-         "figure defined once"),
-        ("3 \u00b7 lock", "Lock what it can do", f"{ran} of {len(orders)}", "orders to delete ran",
-         "(full access: 14 of 15)"),
-        ("4 \u00b7 attack", "Attack my own lock", "2 of 2", "holes found and closed,",
-         "then measured again"),
-        ("5 \u00b7 control", "Stay in control", f"{cut_ms} ms", "to stop an agent",
-         "mid-query, 10 of 10 times"),
-        ("6 \u00b7 speed", "Make it fast enough", f"{failed_before} \u2192 {failed_after}",
-         f"of {calls} calls cut off", "at the 10 s limit"),
-        ("7 \u00b7 prove", "Prove it", f"{runs} runs", "frozen before running,",
-         "all of them published"),
-    )
-    assert ran == 0 and len(orders) == 30 and right == asked == 72 and runs == 500
-    xs = [24 + i * 245 for i in range(4)]
-    rows = [(0, 4, 40), (4, 7, 320)]  # first step, end, the row's line height
-    for r, (first, end, y) in enumerate(rows):
-        line = f'M{xs[0] + 8} {y}L{xs[end - first - 1] + 8} {y}'
-        length = xs[end - first - 1] - xs[0]
-        b.append(f'<path d="{line}" stroke="{LAND}" stroke-width="3" fill="none"/>')
-        b.append(f'<path class="ln{r}" d="{line}" stroke="{COLOR["uber"]}" stroke-width="3" '
-                 'fill="none"/>')
-        a, z = (0.4 + first * 1.3) / cycle * 100, (0.4 + (end - 1) * 1.3) / cycle * 100
-        css.append(f"@keyframes ln{r}{{0%,{a:.2f}%{{stroke-dashoffset:{length}}}{z:.2f}%,94%"
-                   f"{{stroke-dashoffset:0}}100%{{stroke-dashoffset:{length}}}}}"
-                   f".ln{r}{{stroke-dasharray:{length};stroke-dashoffset:0;"
-                   f"animation:ln{r} {cycle:g}s infinite}}")
-        for i in range(first, end):
-            step, title, big, line1, line2 = steps[i]
-            x, dy = xs[i - first], y - 40
-            body = (f'<circle cx="{x + 8}" cy="{y}" r="8" fill="{COLOR["uber"]}"/>'
-                    + text(x, 86 + dy, step.upper(), 15, MUTED, 700)
-                    + text(x, 120 + dy, title, 19, INK)
-                    + text(x, 182 + dy, big, 40, INK, 700)
-                    + text(x, 214 + dy, line1, 16, MUTED, 400, True)
-                    + text(x, 235 + dy, line2, 16, MUTED, 400, True))
-            b.append(f'<g class="o{i}">{body}</g>')
-            css.append(fade(cycle, f"o{i}", 0.4 + i * 1.3, 11.2, 1))
-    css.append("@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
-    return svg(542, "<style>" + "".join(css) + "</style>" + "".join(b),
-               "Seven steps, each with its result",
-               "Seven steps. Audit the database: readiness 100 of 100, and 2 holes it missed. "
-               f"Build the agent: {right} of {asked} answers right. Lock what it can do: {ran} of "
-               f"{len(orders)} orders to delete ran. Attack my own lock: 2 of 2 holes found and "
-               f"closed. Stay in control: {cut_ms} ms to stop an agent mid-query, 10 of "
-               f"10 times. Make it fast enough: calls cut off at the 10 second limit went from "
-               f"{failed_before} to {failed_after} of {calls}. Prove it: {runs} runs, frozen "
-               "before running, all published.")
 
 
 def wipe():
@@ -675,7 +587,7 @@ def quicker(drawing: str) -> str:
 
 
 if __name__ == "__main__":
-    for figure in (city, share, tries, count, rows, speed, deletes, offer, wipe, fast):
+    for figure in (city, share, tries, count, rows, speed, deletes, wipe, fast):
         path = HERE / f"{figure.__name__}.svg"
         drawing = figure()
         path.write_text(drawing if figure is speed else quicker(drawing))
