@@ -41,7 +41,7 @@ line-length = 100
 target-version = "py312"
 # Data files under tests/fixtures are not Python, even when a check names them one by one.
 force-exclude = true
-extend-exclude = ["tests/fixtures", "evals/*.json", "evals/*.yaml", "uv.lock"]
+extend-exclude = ["tests/fixtures", "evals/results", "evals/*.json", "evals/*.yaml", "uv.lock"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
