@@ -1,0 +1,11 @@
+--- a/src/safe_data_agent/metrics.py
++++ b/src/safe_data_agent/metrics.py
+@@ -203,7 +203,7 @@
+         where.append(sql.SQL(column + " >= %s"))
+         params.append(date_from if daily else datetime.combine(date_from, time.min))
+     if date_to is not None:
+-        where.append(sql.SQL(column + " < %s"))
++        where.append(sql.SQL(column + (" < %s::date - 1" if daily else " < %s")))
+         params.append(date_to if daily else datetime.combine(date_to, time.min))
+     if where:
+         query += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where)
