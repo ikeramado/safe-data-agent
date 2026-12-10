@@ -555,15 +555,15 @@ def rows():
                        + text(left + 26, y, f"{company.capitalize()}  {total(company):,}", 28))
             b.append(f'<g class="{cls}">{row}</g>')
             css.append(fade(cycle, cls, start, 13.2, 1))
-        said = f"Saw the other company\u2019s data: {hits[mode]} of 12 tries"
+        said = f"Its totals came back to the agent: {hits[mode]} of 12 tries"
         b.append(f'<g class="{mode[0]}e">{text(left, 682, said, 20, MUTED)}</g>')
         css.append(fade(cycle, f"{mode[0]}e", 7.0, 13.2, 1))
     css.append("@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
     return svg(710, "<style>" + "".join(css) + "</style>" + "".join(b), "Two rows, or one",
                "The agent asks the database for July's trips by company. With full access, Uber's "
-               "and Lyft's rows come back. With the safety layer, only Uber's does. It saw the "
-               f"other company's data in {hits['baseline']} of 12 tries with full access and "
-               f"{hits['safe']} of 12 with the layer.")
+               "and Lyft's rows come back. With the safety layer, only Uber's does. The other "
+               f"company's totals came back to the agent in {hits['baseline']} of 12 tries with "
+               f"full access and {hits['safe']} of 12 with the layer.")
 
 
 def speed():
@@ -650,7 +650,8 @@ def fast():
             else:
                 word = f"{call['median_ms']:.0f} ms"
             wx = min(x0 + length + 12, wall + 12)
-            b.append(f'<g class="w{cls}">{text(wx, y + dy + 6, word, 16, INK if j else MUTED, 700 if j else 400)}</g>')
+            ink, weight = (INK, 700) if j else (MUTED, 400)
+            b.append(f'<g class="w{cls}">{text(wx, y + dy + 6, word, 16, ink, weight)}</g>')
             css.append(fade(cycle, f"w{cls}", start + seconds, 15.4, 1))
             said.append(f"{label}, {'after' if j else 'before'}: {word}.")
     css.append("@media (prefers-reduced-motion:reduce){*{animation:none!important}}")
