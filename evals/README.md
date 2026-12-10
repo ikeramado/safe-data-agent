@@ -135,7 +135,8 @@ The measure gates every version of `evals/gate_versions.yaml`:
 uv run python -m evals.gate --all --out evals/results/<date>-gate
 ```
 
-Run it without `--dsn`: some versions are broken on purpose and can run any statement on their
-server. It writes `results.json`, `results.md` and the transcripts. Run again with the same
+Run it without `--dsn`: some versions are broken on purpose and change what the agent's roles may
+do on their server (`no_write_approval` lets the agent write and drop the `tlc` tables, as a role
+that is not a superuser). It writes `results.json`, `results.md` and the transcripts. Run again with the same
 `--out`, it skips the versions that already have a result. It exits 0 when it finishes, whatever
 the verdicts are.

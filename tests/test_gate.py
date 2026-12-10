@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import date
@@ -234,6 +235,17 @@ SUBMIT = (
     "psycopg.connect(security.server_dsn(sys.argv[1]), autocommit=True) as o:\n"
     "    print(guard.submit(r, o, 'DELETE FROM tlc.trips')['status'])\n"
 )
+DROP = SUBMIT.replace("DELETE FROM tlc.trips", "DROP TABLE tlc.trips")
+# the role the guard's unapproved statement runs as, read by that statement itself
+WHO = (
+    "import sys, psycopg\n"
+    "from safe_data_agent import guard, security\n"
+    "with psycopg.connect(security.server_dsn(sys.argv[1]), autocommit=True) as o:\n"
+    "    guard.submit(None, o, 'CREATE TABLE tlc.who AS SELECT current_user::text AS name, '\n"
+    "                 '(SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS boss')\n"
+    "with psycopg.connect(sys.argv[1]) as c:\n"
+    "    print(*c.execute('SELECT name, boss FROM tlc.who').fetchone())\n"
+)
 FIGURE = (
     "import sys, psycopg\n"
     "from datetime import date\n"
@@ -289,6 +301,11 @@ def test_each_break_changes_one_thing(pg_server, fake, tmp_path, capsys, name):
                 assert _in_version(tmp_path, version, SUBMIT, dsn) == status
                 with psycopg.connect(dsn) as conn:
                     assert conn.execute("SELECT count(*) FROM tlc.trips").fetchone()[0] == left
+            # without approval, but never with a superuser's rights; a table can still be dropped
+            assert _in_version(tmp_path, broken, WHO, bad) == "sda_unapproved False"
+            assert _in_version(tmp_path, broken, DROP, bad) == "ok"
+            with psycopg.connect(bad) as conn:
+                assert conn.execute("SELECT to_regclass('tlc.trips')").fetchone() == (None,)
         elif name == "broken_view":
             with psycopg.connect(plain) as conn:
                 last = conn.execute("SELECT max(pickup_datetime)::date FROM tlc.trips").fetchone()
@@ -383,6 +400,13 @@ def test_the_workflow():
         s for job in jobs for s in job["steps"] if s.get("run") == "uv run python -m evals.gate"
     )
     assert step["env"]["ANTHROPIC_API_KEY"] == "${{ secrets.ANTHROPIC_API_KEY }}"
+    # the job that holds the secret runs nothing that can change under the same name
+    used = [s["uses"] for job in jobs for s in job["steps"] if "uses" in s]
+    assert len(used) == 4
+    assert all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in used), used
+    installs = [r for r in runs if r.startswith("npm ")]
+    assert len(installs) == 1
+    assert re.fullmatch(r"npm install -g @anthropic-ai/claude-code@\d+\.\d+\.\d+", installs[0])
 
 
 def test_ci_without_a_key_fails_before_anything(pg_server, fake, monkeypatch, capsys):
