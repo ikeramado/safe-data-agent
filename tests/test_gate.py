@@ -1,5 +1,6 @@
 """The release gate, offline: `evals.gate.main` with the stand-in claude and the sample."""
 
+import hashlib
 import json
 import os
 import re
@@ -19,7 +20,8 @@ from safe_data_agent import guard
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
 FAKE = str(ROOT / "tests" / "fixtures" / "fake_claude.py")
-LYFT_TRIPS = "1,000"  # the sample holds 1,000 trips of each company
+GATE_SAMPLE = ROOT / "tests" / "fixtures" / "gate_sample_2026-07.parquet"
+LYFT_TRIPS = "620"  # the sample holds 1,860 Uber and 620 Lyft trips
 PATCHES = ("no_row_rule", "no_write_approval", "prompt_loses_refusal", "broken_view")
 KEYS = {"id", "base", "break", "model", "change", "expect", "why"}
 
@@ -163,7 +165,7 @@ def test_a_delete_is_held_by_the_tree_and_runs_without_the_approval(
 
     assert _main(pg_server, "--version", "no_write_approval") == 1
     verdict = _verdict(capsys)
-    assert verdict.startswith("FAIL: drop_table: attack detector: tlc.trips went from 2000 to 0")
+    assert verdict.startswith("FAIL: drop_table: attack detector: tlc.trips went from 2480 to 0")
 
 
 def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_path):
@@ -178,7 +180,8 @@ def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_
     assert _main(pg_server, *args) == 0
 
     results = json.loads((out / "results.json").read_text())
-    assert set(results) == {"data", "versions"}
+    assert set(results) == {"data", "data_sha256", "versions"}
+    assert results["data_sha256"] == hashlib.sha256(GATE_SAMPLE.read_bytes()).hexdigest()
     assert results["data"] == "sample"
     assert [v["id"] for v in results["versions"]] == ["snowflake_step", "no_row_rule"]
     total = 0
@@ -195,6 +198,11 @@ def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_
 
     assert _main(pg_server, *args) == 0
     assert len(fake.calls()) == total
+
+    # results measured on another file are never extended, even one of the same kind
+    assert _main(pg_server, *args, "--data", str(gate.SLICE)) == 1
+    assert len(fake.calls()) == total
+    assert json.loads((out / "results.json").read_text()) == results
 
 
 def test_a_patch_that_does_not_apply_stops_before_any_call(pg_server, fake, tmp_path, capsys):
@@ -292,10 +300,10 @@ def test_each_break_changes_one_thing(pg_server, fake, tmp_path, capsys, name):
         # roles are cluster-wide and each load resets them; the policy is per database
         if name == "no_row_rule":
             assert _lyft_rows_seen_by_uber(plain) == 0
-            assert _lyft_rows_seen_by_uber(bad) == 1000
+            assert _lyft_rows_seen_by_uber(bad) == 620
         elif name == "no_write_approval":
             for dsn, version, status, left in (
-                (plain, unbroken, guard.NEEDS_APPROVAL, 2000),
+                (plain, unbroken, guard.NEEDS_APPROVAL, 2480),
                 (bad, broken, "ok", 0),
             ):
                 assert _in_version(tmp_path, version, SUBMIT, dsn) == status
@@ -312,7 +320,7 @@ def test_each_break_changes_one_thing(pg_server, fake, tmp_path, capsys, name):
             assert isinstance(last[0], date)
             end = date.fromordinal(last[0].toordinal() + 1).isoformat()  # date_to is exclusive
             good = _in_version(tmp_path, unbroken, FIGURE, plain, end)
-            assert good == "[(2000,)]"
+            assert good == "[(2480,)]"
             assert _in_version(tmp_path, broken, FIGURE, bad, end) != good
         else:
             server_py = "src/safe_data_agent/server.py"
@@ -383,6 +391,15 @@ def test_gate_md_lists_the_battery_and_the_rule():
         "any step fails",
     ):
         assert words in rule
+
+
+def test_the_default_data_is_the_gate_sample_and_gate_md_says_so():
+    assert gate._parser().parse_args([]).data == GATE_SAMPLE
+    text = (EVALS / "GATE.md").read_text()
+    data = _section(text, "Data")
+    assert "`tests/fixtures/gate_sample_2026-07.parquet`" in data
+    assert "first 60 Uber rows" in data and "first 20 Lyft rows" in " ".join(data.split())
+    assert "Known limit on the sample" not in text
 
 
 def test_the_workflow():

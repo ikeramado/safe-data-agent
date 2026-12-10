@@ -12,6 +12,17 @@
       "rows": 2000
     },
     {
+      "file": "gate_sample_2026-07.parquet",
+      "source_url": "https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2026-07.parquet",
+      "source_sha256": "8da280d9d23813aae02a6e1d1d1caa8b96eb5e8d38efcbc9a570faf1e418f5a8",
+      "source_size_bytes": 511176663,
+      "license_name": "NYC Open Data Law (NYC Administrative Code, Title 23, Chapter 5)",
+      "license_url": "https://www.nyc.gov/opendata/get-started/what-is-open-data-",
+      "selection_rule": "For each day of July 2026 by pickup_datetime, in date order, and for each licence (hvfhs_license_num) in HV0003, HV0005, in that order, the first 60 rows of HV0003 and the first 20 rows of HV0005 of that day in the source file's order; every column and type kept.",
+      "sha256": "9d4da5c2d3ef6b6872f3232acdc71304fc3043ef0e23261eb143dfdc31c633b4",
+      "rows": 2480
+    },
+    {
       "file": "taxi_zone_lookup.csv",
       "source_url": "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv",
       "source_sha256": "1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed",

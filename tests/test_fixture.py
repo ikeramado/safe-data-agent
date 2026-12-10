@@ -48,7 +48,7 @@ def trips() -> pa.Table:
 
 def test_manifest_fields_and_fixture_hashes(manifest):
     files = {f["file"]: f for f in manifest["files"]}
-    assert set(files) == {SAMPLE.name, ZONES.name}
+    assert set(files) == {SAMPLE.name, "gate_sample_2026-07.parquet", ZONES.name}
     for name, entry in files.items():
         assert REQUIRED <= set(entry), name
         for key in REQUIRED:

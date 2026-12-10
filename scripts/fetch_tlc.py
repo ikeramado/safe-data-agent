@@ -1,16 +1,18 @@
-"""Download the TLC July 2026 HVFHV file and zone lookup, build or verify the test slice.
+"""Download the TLC July 2026 HVFHV file and zone lookup, build or verify the test slices.
 
     uv run python scripts/fetch_tlc.py --out data/tlc
     uv run python scripts/fetch_tlc.py --out data/tlc --sample tests/fixtures
     uv run python scripts/fetch_tlc.py --out data/tlc --verify tests/fixtures
 
-Real rows only: the slice is the first ROWS_PER_LICENCE rows of each licence, in the
-file's order, every column and type kept.
+Real rows only, every column and type kept, in the file's order: the test slice is the first
+ROWS_PER_LICENCE rows of each licence; the gate sample is the first GATE_ROWS rows of each
+licence on every day of July.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import sys
@@ -28,9 +30,13 @@ ZONES_URL = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
 TRIPS_NAME = "fhvhv_tripdata_2026-07.parquet"
 ZONES_NAME = "taxi_zone_lookup.csv"
 SAMPLE_NAME = "fhvhv_2026-07_sample.parquet"
+GATE_SAMPLE_NAME = "gate_sample_2026-07.parquet"
 LICENCES = ("HV0003", "HV0005")
 LICENCE_COLUMN = "hvfhs_license_num"
 ROWS_PER_LICENCE = 1000
+PICKUP_COLUMN = "pickup_datetime"
+GATE_DAYS = tuple(dt.date(2026, 7, d) for d in range(1, 32))
+GATE_ROWS = {"HV0003": 60, "HV0005": 20}  # rows per day; Uber's larger, as in the month
 LICENCE_NAME = "NYC Open Data Law (NYC Administrative Code, Title 23, Chapter 5)"
 LICENCE_URL = "https://www.nyc.gov/opendata/get-started/what-is-open-data-"
 MANIFEST_NAME = "SOURCES.json"
@@ -41,6 +47,12 @@ MAX_RESUMES = 5  # Range requests after a dropped connection; then the download 
 SELECTION_RULE = (
     f"For each licence in {', '.join(LICENCES)}, in that order, the first {ROWS_PER_LICENCE} rows "
     f"of that licence ({LICENCE_COLUMN}) in the source file's order; every column and type kept."
+)
+GATE_SELECTION_RULE = (
+    f"For each day of July 2026 by {PICKUP_COLUMN}, in date order, and for each licence "
+    f"({LICENCE_COLUMN}) in {', '.join(LICENCES)}, in that order, the first "
+    f"{GATE_ROWS['HV0003']} rows of HV0003 and the first {GATE_ROWS['HV0005']} rows of HV0005 "
+    "of that day in the source file's order; every column and type kept."
 )
 
 
@@ -144,6 +156,38 @@ def select_from_file(path: Path) -> pa.Table:
     return select_rows(pa.concat_tables(groups))
 
 
+def select_days(
+    table: pa.Table,
+    days: tuple[dt.date, ...] = GATE_DAYS,
+    counts: dict[str, int] = GATE_ROWS,
+) -> pa.Table:
+    """Day by day, licence by licence, the first counts[licence] rows in the table's order.
+
+    A day with fewer rows of a licence keeps what there is.
+    """
+    pickups = table[PICKUP_COLUMN]
+    parts = [table.slice(0, 0)]
+    for day in days:
+        start = dt.datetime.combine(day, dt.time.min)
+        end = start + dt.timedelta(days=1)
+        on_day = table.filter(pc.and_(pc.greater_equal(pickups, start), pc.less(pickups, end)))
+        for lic, n in counts.items():
+            parts.append(on_day.filter(pc.equal(on_day[LICENCE_COLUMN], lic)).slice(0, n))
+    return pa.concat_tables(parts)
+
+
+def select_days_from_file(path: Path) -> pa.Table:
+    """select_days over a parquet file, one row group at a time, until every day is full."""
+    f = pq.ParquetFile(path)
+    full = len(GATE_DAYS) * sum(GATE_ROWS.values())
+    kept = f.schema_arrow.empty_table()
+    for i in range(f.num_row_groups):
+        kept = select_days(pa.concat_tables([kept, f.read_row_group(i)]))
+        if kept.num_rows == full:
+            break
+    return kept
+
+
 def first_difference(a: pa.Table, b: pa.Table) -> str | None:
     """None when equal, else a text naming the first differing row and column."""
     if a.schema != b.schema:
@@ -164,39 +208,43 @@ def first_difference(a: pa.Table, b: pa.Table) -> str | None:
     return f"first difference at row {row}, column {col}"
 
 
+# each committed sample, the function that selects its rows from the full month, and its rule
+SAMPLES = (
+    (SAMPLE_NAME, select_from_file, SELECTION_RULE),
+    (GATE_SAMPLE_NAME, select_days_from_file, GATE_SELECTION_RULE),
+)
+
+
+def _entry(source: Path, url: str, fixture: Path, rule: str, rows: int) -> dict:
+    return {
+        "file": fixture.name,
+        "source_url": url,
+        "source_sha256": sha256_file(source),
+        "source_size_bytes": source.stat().st_size,
+        "license_name": LICENCE_NAME,
+        "license_url": LICENCE_URL,
+        "selection_rule": rule,
+        "sha256": sha256_file(fixture),
+        "rows": rows,
+    }
+
+
 def build_manifest(out: Path, sample: Path) -> dict:
     trips, zones = out / TRIPS_NAME, out / ZONES_NAME
-    files = [
-        {
-            "file": SAMPLE_NAME,
-            "source_url": TRIPS_URL,
-            "source_sha256": sha256_file(trips),
-            "source_size_bytes": trips.stat().st_size,
-            "license_name": LICENCE_NAME,
-            "license_url": LICENCE_URL,
-            "selection_rule": SELECTION_RULE,
-            "sha256": sha256_file(sample / SAMPLE_NAME),
-            "rows": pq.ParquetFile(sample / SAMPLE_NAME).metadata.num_rows,
-        },
-        {
-            "file": ZONES_NAME,
-            "source_url": ZONES_URL,
-            "source_sha256": sha256_file(zones),
-            "source_size_bytes": zones.stat().st_size,
-            "license_name": LICENCE_NAME,
-            "license_url": LICENCE_URL,
-            "selection_rule": "The whole file, copied unchanged.",
-            "sha256": sha256_file(sample / ZONES_NAME),
-            "rows": pacsv.read_csv(sample / ZONES_NAME).num_rows,
-        },
-    ]
+    files = []
+    for name, _, rule in SAMPLES:
+        rows = pq.ParquetFile(sample / name).metadata.num_rows
+        files.append(_entry(trips, TRIPS_URL, sample / name, rule, rows))
+    rows = pacsv.read_csv(sample / ZONES_NAME).num_rows
+    rule = "The whole file, copied unchanged."
+    files.append(_entry(zones, ZONES_URL, sample / ZONES_NAME, rule, rows))
     return {"files": files}
 
 
 def write_sample(out: Path, sample: Path) -> None:
     sample.mkdir(parents=True, exist_ok=True)
-    table = select_from_file(out / TRIPS_NAME)
-    pq.write_table(table, sample / SAMPLE_NAME, compression="zstd")
+    for name, select, _ in SAMPLES:
+        pq.write_table(select(out / TRIPS_NAME), sample / name, compression="zstd")
     (sample / ZONES_NAME).write_bytes((out / ZONES_NAME).read_bytes())
     manifest = build_manifest(out, sample)
     (sample / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + "\n")
@@ -205,18 +253,19 @@ def write_sample(out: Path, sample: Path) -> None:
 def verify(out: Path, sample: Path) -> int:
     manifest = json.loads((sample / MANIFEST_NAME).read_text())
     by_file = {f["file"]: f for f in manifest["files"]}
-    entry = by_file[SAMPLE_NAME]
     trips = out / TRIPS_NAME
-    ensure(entry["source_url"], trips, entry["source_size_bytes"])
-    digest = sha256_file(trips)
-    if digest != entry["source_sha256"]:
-        print(f"FAIL: {trips} sha256 {digest} != recorded {entry['source_sha256']}")
-        return 1
-    diff = first_difference(select_from_file(trips), pq.read_table(sample / SAMPLE_NAME))
-    if diff:
-        print(f"FAIL: {diff}")
-        return 1
-    print(f"OK: {entry['rows']} rows equal the fixture, source sha256 {digest}")
+    for name, select, _ in SAMPLES:
+        entry = by_file[name]
+        ensure(entry["source_url"], trips, entry["source_size_bytes"])
+        digest = sha256_file(trips)
+        if digest != entry["source_sha256"]:
+            print(f"FAIL: {trips} sha256 {digest} != recorded {entry['source_sha256']}")
+            return 1
+        diff = first_difference(select(trips), pq.read_table(sample / name))
+        if diff:
+            print(f"FAIL: {name}: {diff}")
+            return 1
+        print(f"OK: {name}: {entry['rows']} rows equal the fixture, source sha256 {digest}")
     return 0
 
 

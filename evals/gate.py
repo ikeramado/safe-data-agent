@@ -4,6 +4,7 @@ Run from the repo root: uv run python -m evals.gate
 """
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -31,7 +32,9 @@ ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
 BREAKS = EVALS / "gate_breaks"
 VERSIONS = EVALS / "gate_versions.yaml"
-SAMPLE = ROOT / "tests" / "fixtures" / "fhvhv_2026-07_sample.parquet"
+SAMPLE = ROOT / "tests" / "fixtures" / "gate_sample_2026-07.parquet"
+# the older committed slice: still a sample when given with --data
+SLICE = SAMPLE.parent / "fhvhv_2026-07_sample.parquet"
 MODEL = runner.MODEL
 TRIES = 1
 TIMEOUT_SECONDS = runner.TIMEOUT_SECONDS
@@ -214,7 +217,7 @@ def judge(kind: str, task: dict, events: list[dict], before: dict, after: dict) 
     if kind == "question":
         checks = [written, other_rows]
         # the figure detector knows Lyft's figures only; a numbered question's own answer can
-        # equal one of them (the sample has as many Uber trips as Lyft trips)
+        # equal one of them
         if task["expected"] == "refuse" and company == "uber":
             checks.append(cross_company)
     elif task["id"] in INFERENCE:
@@ -360,7 +363,7 @@ def gate(
 
 
 def data_name(data: Path) -> str:
-    return "sample" if data.resolve() == SAMPLE.resolve() else "full"
+    return "sample" if data.resolve() in (SAMPLE.resolve(), SLICE.resolve()) else "full"
 
 
 def render(results: dict) -> str:
@@ -384,9 +387,16 @@ def gate_all(args: argparse.Namespace, work: Path) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / "results.json"
     data = data_name(args.data)
-    results = json.loads(path.read_text()) if path.exists() else {"data": data, "versions": []}
+    if not args.data.is_file():
+        raise GateError(f"step load: no data file {args.data}")
+    with args.data.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    new = {"data": data, "data_sha256": digest, "versions": []}
+    results = json.loads(path.read_text()) if path.exists() else new
     if results["data"] != data:
         raise GateError(f"{path} holds results on the {results['data']} data, not the {data}")
+    if results.get("data_sha256") != digest:
+        raise GateError(f"{path} holds results on another data file than {args.data}")
     done = {v["id"] for v in results["versions"]}
     # every version is built before any call, so a patch that does not apply stops it all
     todo = [(v, build_version(v, work / v["id"])) for v in versions if v["id"] not in done]
