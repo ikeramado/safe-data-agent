@@ -1,0 +1,68 @@
+name: sda
+
+x-image: &image
+  image: sda:local
+  build: .
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${SDA_DB_PORT}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  setup:
+    <<: *image
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      SDA_DSN: postgresql://postgres@db:5432/postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      SDA_SERVER_PASSWORD: ${SDA_SERVER_PASSWORD}
+      SDA_UBER_PASSWORD: ${SDA_UBER_PASSWORD}
+      SDA_LYFT_PASSWORD: ${SDA_LYFT_PASSWORD}
+    command:
+      - load
+      - --trips
+      - /app/tests/fixtures/fhvhv_2026-07_sample.parquet
+      - --zones
+      - /app/tests/fixtures/taxi_zone_lookup.csv
+      - --manifest
+      - /app/tests/fixtures/SOURCES.json
+
+  agent-uber:
+    <<: *image
+    stdin_open: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SDA_DSN: postgresql://sda_server@db:5432/postgres
+      SDA_SERVER_PASSWORD: ${SDA_SERVER_PASSWORD}
+      SDA_UBER_PASSWORD: ${SDA_UBER_PASSWORD}
+    command: ["serve", "--mode", "safe", "--company", "uber"]
+
+  agent-lyft:
+    <<: *image
+    stdin_open: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SDA_DSN: postgresql://sda_server@db:5432/postgres
+      SDA_SERVER_PASSWORD: ${SDA_SERVER_PASSWORD}
+      SDA_LYFT_PASSWORD: ${SDA_LYFT_PASSWORD}
+    command: ["serve", "--mode", "safe", "--company", "lyft"]
+
+volumes:
+  pgdata:
