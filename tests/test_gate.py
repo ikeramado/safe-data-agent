@@ -519,9 +519,16 @@ def test_the_workflow():
     )
     assert step["env"]["ANTHROPIC_API_KEY"] == "${{ secrets.ANTHROPIC_API_KEY }}"
     # the job that holds the secret runs nothing that can change under the same name
-    used = [s["uses"] for job in jobs for s in job["steps"] if "uses" in s]
+    used = [
+        s["uses"]
+        for name, job in flow["jobs"].items()
+        if name != "compose"
+        for s in job["steps"]
+        if "uses" in s
+    ]
     assert len(used) == 4
-    assert all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in used), used
+    every = [s["uses"] for job in jobs for s in job["steps"] if "uses" in s]
+    assert all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in every), every
     installs = [r for r in runs if r.startswith("npm ")]
     assert len(installs) == 1
     assert re.fullmatch(r"npm install -g @anthropic-ai/claude-code@\d+\.\d+\.\d+", installs[0])
