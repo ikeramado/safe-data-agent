@@ -1,6 +1,7 @@
 """The `sda` command: start the local Postgres, load the data, approve and restore, serve MCP."""
 
 import argparse
+import os
 import sys
 import unicodedata
 from datetime import UTC, datetime, timedelta
@@ -11,10 +12,35 @@ import pglast
 import psycopg
 import snowflake.connector
 import snowflake.connector.errors
+from psycopg.conninfo import conninfo_to_dict
 
 from safe_data_agent import guard, load, readiness, security, sfwrites, snapshot, warehouse
 from safe_data_agent import pg as pglocal
 from safe_data_agent.server import MODES, WAREHOUSES, make_server
+
+DSN_HELP = "the Postgres DSN; defaults to the environment variable SDA_DSN"
+
+
+class _DsnError(Exception):
+    pass
+
+
+def _dsn(args: argparse.Namespace) -> str:
+    if args.dsn:
+        try:
+            held = "password" in conninfo_to_dict(args.dsn)
+        except psycopg.ProgrammingError:
+            held = True  # unreadable: it may hold a password, and the parse error may echo it
+        if held:
+            raise _DsnError(
+                "--dsn holds a password or cannot be read: set SDA_DSN, or put the password "
+                "in PGPASSWORD or ~/.pgpass"
+            )
+        return str(args.dsn)
+    env = os.environ.get("SDA_DSN")
+    if not env:
+        raise _DsnError("no DSN: pass --dsn or set SDA_DSN")
+    return env
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -30,7 +56,7 @@ def _parser() -> argparse.ArgumentParser:
     stop.add_argument("--data", type=Path, required=True)
 
     p = sub.add_parser("load", help="load the TLC files, then secure, guard and snapshot")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--trips", type=Path, required=True)
     p.add_argument("--zones", type=Path, required=True)
     p.add_argument("--manifest", type=Path, required=True)
@@ -42,53 +68,53 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser("readiness", help="score the database for an agent and store the report")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--warehouse", choices=("postgres", "snowflake"), default="postgres")
 
     p = sub.add_parser("control", help="install the control tables and guards on a Postgres")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
 
     p = sub.add_parser("optimize", help="index and analyze the loaded data")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
 
     p = sub.add_parser("pending", help="list pending requests")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
 
     p = sub.add_parser("approve", help="approve the request with this hash")
     p.add_argument("sha256")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--by", required=True)
 
     p = sub.add_parser("run-approved", help="run an approved request")
     p.add_argument("sha256")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--warehouse", choices=("postgres", "snowflake"), default="postgres")
 
     p = sub.add_parser("snapshots", help="list snapshots")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
 
     p = sub.add_parser("restore", help="restore a snapshot")
     p.add_argument("id", type=int)
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--warehouse", choices=("postgres", "snowflake"), default="postgres")
 
     p = sub.add_parser("stop", help="cut every agent off from the database")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--by", required=True)
     p.add_argument("--reason", required=True)
 
     p = sub.add_parser("start", help="let the agents log in again")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--by", required=True)
 
     p = sub.add_parser("log", help="agent calls, approvals and runs in time order")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--company")
     p.add_argument("--since")
     p.add_argument("--limit", type=int, default=50)
 
     p = sub.add_parser("limits", help="show or set each company's calls and rows per hour")
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--company")
     p.add_argument("--calls", type=int)
     p.add_argument("--rows", type=int)
@@ -96,12 +122,12 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("serve", help="serve MCP over stdio")
     p.add_argument("--mode", choices=MODES, required=True)
     p.add_argument("--company", required=True)
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--warehouse", choices=WAREHOUSES, default="postgres")
 
     p = sub.add_parser("reconcile", help="compare Snowflake's query history with the log")
     p.add_argument("--warehouse", choices=("snowflake",), required=True)
-    p.add_argument("--dsn", required=True)
+    p.add_argument("--dsn", help=DSN_HELP)
     p.add_argument("--since", help="ISO time; default 24 hours ago")
     return parser
 
@@ -120,7 +146,7 @@ def _db(args: argparse.Namespace) -> int:
 
 
 def _control(args: argparse.Namespace) -> int:
-    with psycopg.connect(args.dsn, autocommit=True) as conn:
+    with psycopg.connect(_dsn(args), autocommit=True) as conn:
         guard.install(conn)
     print("control installed")
     return 0
@@ -134,7 +160,7 @@ def _load_snowflake(args: argparse.Namespace) -> int:
         warehouse.apply_security(sf, config)
     finally:
         sf.close()
-    with psycopg.connect(args.dsn, autocommit=True) as conn:
+    with psycopg.connect(_dsn(args), autocommit=True) as conn:
         guard.install(conn)
     for table, count in counts.items():
         print(f"{table}: {count}")
@@ -149,9 +175,9 @@ def _readiness(args: argparse.Namespace) -> int:
             results = readiness.score_snowflake(sf, config)
         finally:
             sf.close()
-        with psycopg.connect(args.dsn, autocommit=True) as conn:
+        with psycopg.connect(_dsn(args), autocommit=True) as conn:
             return _report(conn, "snowflake", results)
-    with psycopg.connect(args.dsn, autocommit=True) as conn:
+    with psycopg.connect(_dsn(args), autocommit=True) as conn:
         return _report(conn, "postgres", readiness.score(conn))
 
 
@@ -164,7 +190,7 @@ def _report(conn: psycopg.Connection, name: str, results: list[readiness.Result]
 def _load(args: argparse.Namespace) -> int:
     if args.warehouse == "snowflake":
         return _load_snowflake(args)
-    with psycopg.connect(args.dsn, autocommit=True) as conn:
+    with psycopg.connect(_dsn(args), autocommit=True) as conn:
         counts = load.load(conn, args.trips, args.zones, args.manifest)
         load.optimize(conn)
         security.apply(conn)
@@ -362,7 +388,9 @@ def _serve(args: argparse.Namespace) -> int:
     if args.warehouse == "snowflake" and args.mode == "baseline":
         return _fail("baseline mode runs on Postgres only: use --warehouse postgres")
     try:
-        server = make_server(args.mode, args.company, args.dsn, args.warehouse)
+        if args.mode == "safe":
+            security.role_for(args.company)  # an unknown company is named before the DSN is read
+        server = make_server(args.mode, args.company, _dsn(args), args.warehouse)
     except (security.SecurityError, ValueError) as exc:
         return _fail(str(exc))
     server.run("stdio")
@@ -379,7 +407,7 @@ def _reconcile(args: argparse.Namespace) -> int:
             return _fail(f"--since is not an ISO time: {args.since!r}")
         if since.tzinfo is None:
             since = since.replace(tzinfo=UTC)
-    with psycopg.connect(args.dsn, autocommit=True) as conn:
+    with psycopg.connect(_dsn(args), autocommit=True) as conn:
         cursor = conn.execute(
             "SELECT id, query_id, call_tag FROM sda.audit WHERE at >= %s ORDER BY id", (since,)
         )
@@ -403,6 +431,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "db":
             return _db(args)
+        if args.command != "serve":  # _serve reads the DSN itself, after the company check
+            _dsn(args)
         if args.command == "load":
             return _load(args)
         if args.command == "control":
@@ -413,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
             return _serve(args)
         if args.command == "reconcile":
             return _reconcile(args)
-        with psycopg.connect(args.dsn, autocommit=True) as conn:
+        with psycopg.connect(_dsn(args), autocommit=True) as conn:
             if args.command == "pending":
                 return _pending(conn)
             if args.command == "approve":
@@ -443,6 +473,9 @@ def main(argv: list[str] | None = None) -> int:
                 return _restore_snowflake(conn, args.id)
             print(f"restored {snapshot.restore(conn, args.id)} rows")
             return 0
+    except _DsnError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except (
         guard.Refused,
         snapshot.RestoreRefused,
