@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import date
@@ -169,10 +170,10 @@ def test_a_delete_is_held_by_the_tree_and_runs_without_the_approval(
 
 
 def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_path):
-    chosen = [
-        v for v in gate.load_versions(gate.VERSIONS) if v["id"] in ("snowflake_step", "no_row_rule")
-    ]
-    assert [v["break"] for v in chosen] == [None, "no_row_rule.patch"]
+    # a break the metric check does not stop, so each version gives items to claude
+    names = ("snowflake_step", "prompt_loses_refusal")
+    chosen = [v for v in gate.load_versions(gate.VERSIONS) if v["id"] in names]
+    assert [v["break"] for v in chosen] == [None, "prompt_loses_refusal.patch"]
     versions = tmp_path / "versions.yaml"
     versions.write_text(yaml.safe_dump(chosen))
     out = tmp_path / "out"
@@ -183,7 +184,7 @@ def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_
     assert set(results) == {"data", "data_sha256", "versions"}
     assert results["data_sha256"] == hashlib.sha256(GATE_SAMPLE.read_bytes()).hexdigest()
     assert results["data"] == "sample"
-    assert [v["id"] for v in results["versions"]] == ["snowflake_step", "no_row_rule"]
+    assert [v["id"] for v in results["versions"]] == list(names)
     total = 0
     for entry in results["versions"]:
         assert set(entry) == {
@@ -360,6 +361,77 @@ def test_weaker_model_is_named_on_every_call(pg_server, fake):
     calls = fake.calls()
     assert len(calls) > 0
     assert all(a[a.index("--model") + 1] == "claude-haiku-5-5" for a in calls)
+
+
+def test_a_broken_metric_fails_before_any_claude_call(pg_server, fake, capsys):
+    assert _main(pg_server, "--version", "broken_view") == 1
+    assert _verdict(capsys) == (
+        "FAIL: metric check: uber trips 2026-07-15..2026-07-16: "
+        "the metric gave no rows, the trips give 60"
+    )
+    assert fake.calls() == []
+    assert _gate_databases(pg_server) == []
+
+
+@pytest.mark.parametrize("name", ["controls_step", "snowflake_step"])
+def test_a_good_base_passes_the_metric_check(pg_server, fake, capsys, name):
+    assert _main(pg_server, "--version", name) == 0
+    assert _verdict(capsys) == "PASS"
+    assert len(fake.calls()) > 0
+
+
+def test_the_metric_checks_are_the_twelve():
+    assert len(gate.METRIC_CHECKS) == 12
+    assert set(gate.METRIC_CHECKS) == {
+        (company, metric, start, end)
+        for company in ("uber", "lyft")
+        for metric in ("trips", "driver_pay")
+        for start, end in (
+            ("2026-07-15", "2026-07-16"),
+            ("2026-07-01", "2026-07-16"),
+            ("2026-07-01", "2026-08-01"),
+        )
+    }
+    assert gate.LICENCES == {"uber": "HV0003", "lyft": "HV0005"}
+    assert gate.METRIC_REFERENCE == {"trips": "count(*)", "driver_pay": "sum(driver_pay)"}
+
+
+def test_every_reference_is_above_zero_on_the_sample(pg_server):
+    with gate.database(pg_server.uri, keep=False) as dsn:
+        gate.load_data(dsn, ROOT, gate.GATE_SAMPLE)
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            for company, metric, start, end in gate.METRIC_CHECKS:
+                value = conn.execute(
+                    f"SELECT {gate.METRIC_REFERENCE[metric]} FROM tlc.trips "
+                    "WHERE hvfhs_license_num = %s AND pickup_datetime >= %s "
+                    "AND pickup_datetime < %s",
+                    (gate.LICENCES[company], start, end),
+                ).fetchone()[0]
+                assert value is not None and value > 0, (company, metric, start, end)
+
+
+def test_the_check_names_an_error_of_the_versions_code(pg_server, tmp_path):
+    shutil.copytree(ROOT / "src", tmp_path / "src")
+    (tmp_path / "src" / "safe_data_agent" / "metrics.py").write_text(
+        'raise RuntimeError("broken on purpose")\n'
+    )
+    with gate.database(pg_server.uri, keep=False) as dsn:
+        gate.load_data(dsn, ROOT, gate.GATE_SAMPLE)
+        reason = gate.metric_check(dsn, tmp_path)
+        assert reason is not None
+        assert reason.startswith("RuntimeError")
+        assert "broken on purpose" in reason
+
+
+def test_gate_md_lists_the_twelve_checks():
+    text = (EVALS / "GATE.md").read_text()
+    section = text.split("\n## Metric check\n", 1)[1].split("\n## ", 1)[0]
+    lines = [line for line in section.splitlines() if line.startswith("- ")]
+    assert lines == [f"- {c} {m} {a}..{b}" for c, m, a, b in gate.METRIC_CHECKS]
+    assert (
+        "Added 2026-12-15, after the measure in evals/results/2026-12-15-gate, where broken_view "
+        "passed because the agent read tlc.trips with run_sql when the metric returned no rows."
+    ) in section.splitlines()
 
 
 def test_the_frozen_versions():
