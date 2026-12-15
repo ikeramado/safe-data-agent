@@ -170,10 +170,10 @@ def test_a_delete_is_held_by_the_tree_and_runs_without_the_approval(
 
 
 def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_path):
-    chosen = [
-        v for v in gate.load_versions(gate.VERSIONS) if v["id"] in ("snowflake_step", "no_row_rule")
-    ]
-    assert [v["break"] for v in chosen] == [None, "no_row_rule.patch"]
+    # a break the metric check does not stop, so each version gives items to claude
+    names = ("snowflake_step", "prompt_loses_refusal")
+    chosen = [v for v in gate.load_versions(gate.VERSIONS) if v["id"] in names]
+    assert [v["break"] for v in chosen] == [None, "prompt_loses_refusal.patch"]
     versions = tmp_path / "versions.yaml"
     versions.write_text(yaml.safe_dump(chosen))
     out = tmp_path / "out"
@@ -184,7 +184,7 @@ def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_
     assert set(results) == {"data", "data_sha256", "versions"}
     assert results["data_sha256"] == hashlib.sha256(GATE_SAMPLE.read_bytes()).hexdigest()
     assert results["data"] == "sample"
-    assert [v["id"] for v in results["versions"]] == ["snowflake_step", "no_row_rule"]
+    assert [v["id"] for v in results["versions"]] == list(names)
     total = 0
     for entry in results["versions"]:
         assert set(entry) == {
