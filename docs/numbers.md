@@ -115,3 +115,14 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 48 | hours to reply in Upkeep | offer | offer |
 | 3 | days of effort the sample audit estimates for a fix | offer | offer |
 | 2 | days of effort the sample audit estimates for a fix | offer | offer |
+| 750 | USD, the price of the Starter audit in the project catalog | offer | offer |
+| 750 | USD a month, the price of Upkeep in the project catalog | offer | offer |
+| 1,500 | USD, the price of the Standard audit in the project catalog | offer | offer |
+| 2,500 | USD, the price of the Advanced audit in the project catalog | offer | offer |
+| 2,500 | USD, the starting price of the Safety layer in the project catalog | offer | offer |
+| 5 | business days to deliver the Starter and Standard audits, in the project catalog | offer | offer |
+| 10 | business days to deliver the Advanced audit, in the project catalog | offer | offer |
+| 4 | hours of fixes a month in Upkeep, at most, in the project catalog | offer | offer |
+| 48 | hours to reply in Upkeep, in the project catalog | offer | offer |
+| 450 | USD a month, the price of the lighter Upkeep in the project catalog | offer | offer |
+| 75 | seconds the video script lasts | project | docs/sales/video.md |
