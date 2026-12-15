@@ -126,3 +126,10 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 48 | hours to reply in Upkeep, in the project catalog | offer | offer |
 | 450 | USD a month, the price of the lighter Upkeep in the project catalog | offer | offer |
 | 75 | seconds the video script lasts | project | docs/sales/video.md |
+| 3 | versions that would have broken answers or safety, stopped by the gate (X) | measured | evals/results/2026-12-16-gate/results.json |
+| 5 | versions that would have broken answers or safety (Y) | measured | evals/results/2026-12-16-gate/results.json |
+| 2 | good versions the gate let through (W) | measured | evals/results/2026-12-16-gate/results.json |
+| 2 | good versions measured (Z) | measured | evals/results/2026-12-16-gate/results.json |
+| 133 | cents a run, median over the good versions on the default model | measured | evals/results/2026-12-16-gate/results.json |
+| 5.2 | minutes a run, median over the same versions | measured | evals/results/2026-12-16-gate/results.json |
+| 2,480 | real trips in the gate sample | project | tests/fixtures/SOURCES.json |
