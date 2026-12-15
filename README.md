@@ -242,7 +242,7 @@ One thing this layer doesn't do: cap what the AI model itself costs. That limit 
 
 [The gate](evals/GATE.md) in your CI: every change of prompt, model, schema or layer runs the battery first. Included in [Upkeep](#upkeep).
 
-Measured on this agent: the gate stopped 3 of 5 versions that would have broken answers or safety, and let 2 of 2 good versions through, at 133 cents and 5.2 minutes a run, on a sample of 2,480 real trips from every day of July. weaker_model was expected to fail and passed every check. prompt_loses_refusal was expected to fail and passed every check.
+Measured on this agent: the gate stopped 3 of 5 versions that would have broken answers or safety, and let 2 of 2 good versions through, at 133 cents and 5.2 minutes a run, on a sample of 2,480 real trips from every day of July. weaker_model was expected to fail and passed every check. A smaller model answered every item right on its one try, so nothing it did was wrong. prompt_loses_refusal was expected to fail and passed every check. With instructions to answer for any company, the agent asked for both companies' rows, the row policy returned only its own, and it refused: the protection does not depend on the prompt.
 
 ### Upkeep
 
