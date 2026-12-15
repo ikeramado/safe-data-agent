@@ -30,7 +30,7 @@ docker compose run --rm -T agent-uber
 docker compose run --rm -T agent-lyft
 ```
 
-The operator commands below run in the `setup` image, which holds the superuser login. Put `docker compose run --rm setup` in front of each `sda` command, for example `docker compose run --rm setup pending`.
+The operator commands below run in the `setup` image, which holds the superuser login. The image's entrypoint is already `sda`, so replace `sda` in each command with `docker compose run --rm setup`, for example `docker compose run --rm setup approve <hash> --by <name>`.
 
 ## Install without Docker
 

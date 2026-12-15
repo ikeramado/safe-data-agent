@@ -1,14 +1,17 @@
 """docs/operations.md: its sections, its commands against the CLI, its log line, its rotation."""
 
 import json
+import logging
 import re
 import shlex
+import time
 from pathlib import Path
 
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
 from safe_data_agent import cli, security
+from safe_data_agent import server as server_mod
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = (ROOT / "docs" / "operations.md").read_text()
@@ -25,7 +28,31 @@ HEADINGS = [
     "Rotate passwords and keys",
     "CI and branch protection",
 ]
-LOG_KEYS = {"at", "call_tag", "company", "tool", "outcome", "rows", "ms", "audit", "error"}
+
+
+def server_log_keys() -> set[str]:
+    """The keys of the line the safe server really logs, by calling its own logger."""
+    lines: list[str] = []
+
+    class Catch(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            lines.append(record.getMessage())
+
+    handler = Catch()
+    server_mod.log.addHandler(handler)
+    old = server_mod.log.level
+    server_mod.log.setLevel(logging.INFO)
+    try:
+        server_mod._log_call(
+            "sda:uber:x", "uber", "query", "ok", 1, time.monotonic(), "written", None
+        )
+    finally:
+        server_mod.log.removeHandler(handler)
+        server_mod.log.setLevel(old)
+    assert len(lines) == 1
+    return set(json.loads(lines[0]))
+
+
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```[ \t]*$", re.M | re.S)
 BASELINE = "Baseline mode is for measurement only and is not deployed."
 
@@ -134,7 +161,9 @@ def test_log_section_line_has_the_log_keys_and_the_sql_names_the_audit() -> None
     json_lines = [ln for b in fenced(body) for ln in b.splitlines() if ln.startswith("{")]
     assert len(json_lines) == 1
     line = json.loads(json_lines[0])
-    assert set(line) == LOG_KEYS
+    keys = server_log_keys()
+    assert len(keys) >= 9
+    assert set(line) == keys
     sql = [b for b in fenced(body) if "SELECT" in b]
     assert len(sql) == 1 and "sda.audit" in sql[0] and "call_tag" in sql[0]
     assert line["call_tag"] in sql[0]
