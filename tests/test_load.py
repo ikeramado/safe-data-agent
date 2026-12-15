@@ -74,7 +74,13 @@ def test_sources_one_row_per_file(tlc_db: psycopg.Connection) -> None:
     expected = sorted(
         (e["file"], e["source_url"], e["sha256"], e["license_name"], e["rows"])
         for e in manifest["files"]
+        if e["file"] in (TRIPS.name, ZONES.name)
     )
+    assert {e["file"] for e in manifest["files"]} == {
+        TRIPS.name,
+        ZONES.name,
+        "gate_sample_2026-07.parquet",
+    }
     assert rows == expected
     assert len(rows) == 2
     loaded = tlc_db.execute("SELECT count(loaded_at) FROM tlc.sources").fetchone()

@@ -1,6 +1,6 @@
 # Data: sources, licence, columns
 
-Only real TLC rows are used: no synthetic records. The test slice in `tests/fixtures/` is
+Only real TLC rows are used: no synthetic records. The samples in `tests/fixtures/` are
 copied from the TLC's files by `scripts/fetch_tlc.py`; `tests/fixtures/SOURCES.json` records each
 file's source URL, the full source file's SHA-256 and size, the licence, the selection rule, and
 the fixture file's own SHA-256 and row count.
@@ -13,6 +13,10 @@ the fixture file's own SHA-256 and row count.
   (511,176,663 bytes, SHA-256 `8da280d9d23813aae02a6e1d1d1caa8b96eb5e8d38efcbc9a570faf1e418f5a8`).
 - Fixture: `tests/fixtures/fhvhv_2026-07_sample.parquet`, the first 1,000 rows of Uber (HV0003)
   and the first 1,000 rows of Lyft (HV0005) in the file's order, every column and type kept.
+- Gate sample: `tests/fixtures/gate_sample_2026-07.parquet`, the one the release gate
+  (`evals/GATE.md`) runs on: for each day of July 2026 by `pickup_datetime`, in date order, the
+  first 60 rows of Uber (HV0003) and then the first 20 rows of Lyft (HV0005) of that day in the
+  file's order, every column and type kept (1,860 Uber and 620 Lyft trips).
 - Licence: the NYC Open Data Law (NYC Administrative Code, Title 23, Chapter 5), named on
   https://www.nyc.gov/opendata/get-started/what-is-open-data-, which says: "New York City’s Open
   Data Law requires that data created by government agencies be ‘open by default.’"
@@ -67,7 +71,7 @@ the fixture file's own SHA-256 and row count.
 | `Zone` | The zone's name. |
 | `service_zone` | The TLC service area the zone belongs to (Boro Zone, Yellow Zone, Airports, EWR). |
 
-## Rebuild the slice
+## Rebuild the samples
 
 ```
 uv run python scripts/fetch_tlc.py --out data/tlc --sample tests/fixtures
@@ -80,8 +84,9 @@ This downloads both files into `data/tlc/` (git-ignored) and rewrites the fixtur
 uv run python scripts/fetch_tlc.py --out data/tlc --verify tests/fixtures
 ```
 
-It checks the full file's SHA-256 against `SOURCES.json`, selects the rows again and exits 0
-only if they equal the fixture's rows; otherwise it names the first row and column that differ.
+It checks the full file's SHA-256 against `SOURCES.json`, selects the rows of both samples
+again and exits 0 only if they equal the fixtures' rows; otherwise it names the file and the
+first row and column that differ.
 
 ## The maps
 
