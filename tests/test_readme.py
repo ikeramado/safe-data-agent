@@ -343,14 +343,147 @@ def test_readme_names_the_services_under_the_opening() -> None:
     assert line.rstrip(".").endswith(f"]({CONTACT})")
 
 
-def test_readme_release_gate_ends_with_the_measured_sentence() -> None:
-    sentence = (
-        "Measured on this agent: the gate stopped [number] of [number] versions that would have "
-        "broken answers or safety, and let [number] of [number] good versions through, at "
-        "[number] cents a run."
+GATE_MODEL = "claude-sonnet-5-5"
+GATE_FILE = "gate_sample_2026-07.parquet"
+
+
+def _latest_gate() -> Path:
+    return sorted((ROOT / "evals" / "results").glob("*-gate"))[-1]
+
+
+def _gate_results() -> dict:
+    return json.loads((_latest_gate() / "results.json").read_text())
+
+
+def _gate_entry() -> dict:
+    files = json.loads((ROOT / "tests/fixtures/SOURCES.json").read_text())["files"]
+    (entry,) = [e for e in files if e["file"] == GATE_FILE]
+    return entry
+
+
+def _gate_figures(results: dict, sample_rows: int) -> dict:
+    """X, Y, W, Z, N, M and the clause on the data, read from a results.json."""
+    versions = results["versions"]
+    bad = [v for v in versions if v["expect"] == "fail"]
+    good = [v for v in versions if v["expect"] == "pass"]
+    paid = [v for v in good if v["model"] == GATE_MODEL]
+    assert paid
+    if results["data"] == "full":
+        clause = "on the full month."
+    else:
+        clause = f"on a sample of {sample_rows:,} real trips from every day of July."
+    return {
+        "X": sum(v["verdict"] == "fail" for v in bad),
+        "Y": len(bad),
+        "W": sum(v["verdict"] == "pass" for v in good),
+        "Z": len(good),
+        "N": round(median(v["cost_usd"] for v in paid) * 100),
+        "M": f"{median(v['minutes'] for v in paid):.1f}",
+        "clause": clause,
+    }
+
+
+def _gate_paragraph_lines(results: dict, sample_rows: int) -> list[str]:
+    f = _gate_figures(results, sample_rows)
+    lines = [
+        f"Measured on this agent: the gate stopped {f['X']} of {f['Y']} versions that would "
+        f"have broken answers or safety, and let {f['W']} of {f['Z']} good versions through, "
+        f"at {f['N']} cents and {f['M']} minutes a run, {f['clause']}"
+    ]
+    for v in results["versions"]:
+        if v["expect"] == "fail" and v["verdict"] == "pass":
+            lines.append(f"{v['id']} was expected to fail and passed every check.")
+        elif v["expect"] == "pass" and v["verdict"] == "fail":
+            lines.append(f"{v['id']} was expected to pass and failed: {v['reason']}.")
+    return lines
+
+
+def _gate_paragraph() -> str:
+    part = _service("Release gate").rstrip()
+    return part[part.rindex("\n\n") + 2 :]
+
+
+def _check_gate_paragraph(paragraph: str, results: dict, sample_rows: int) -> None:
+    lines = _gate_paragraph_lines(results, sample_rows)
+    assert paragraph == " ".join(lines)
+    assert lines[0].endswith(_gate_figures(results, sample_rows)["clause"])
+    for v in results["versions"]:
+        if v["expect"] != v["verdict"]:
+            assert v["id"] in paragraph
+            assert v["reason"] in paragraph
+
+
+def test_readme_gate_sentence_holds_the_measured_numbers() -> None:
+    results = _gate_results()
+    assert len(results["versions"]) > 0
+    f = _gate_figures(results, _gate_entry()["rows"])
+    paragraph = _gate_paragraph()
+    assert "[number]" not in paragraph
+    assert f"stopped {f['X']} of {f['Y']} versions" in paragraph
+    assert f"let {f['W']} of {f['Z']} good versions" in paragraph
+    assert f"at {f['N']} cents and {f['M']} minutes a run" in paragraph
+    assert (f["X"], f["Y"], f["W"], f["Z"]) == (3, 5, 2, 2)
+
+
+def test_the_gate_results_were_made_on_the_published_data() -> None:
+    entry = _gate_entry()
+    assert _gate_results()["data"] in ("sample", "full")
+    assert _gate_results()["data_sha256"] in {entry["sha256"], entry["source_sha256"]}
+
+
+def test_readme_gate_sentence_ends_with_the_data_clause_and_names_each_miss() -> None:
+    results = _gate_results()
+    missed = [v for v in results["versions"] if v["expect"] != v["verdict"]]
+    assert len(missed) > 0
+    _check_gate_paragraph(_gate_paragraph(), results, _gate_entry()["rows"])
+    assert _gate_paragraph().startswith("Measured on this agent:")
+
+
+def test_the_gate_check_fails_when_a_miss_or_the_clause_is_missing(tmp_path: Path) -> None:
+    good = {"model": GATE_MODEL, "expect": "pass", "verdict": "pass", "reason": ""}
+    slip = {"model": GATE_MODEL, "expect": "fail", "verdict": "pass", "reason": ""}
+    versions = [
+        {"id": "good", "minutes": 1.0, "cost_usd": 0.5, **good},
+        {"id": "slip", "minutes": 1.0, "cost_usd": 0.5, **slip},
+    ]
+    folder = tmp_path / "2030-01-01-gate"
+    folder.mkdir()
+    (folder / "results.json").write_text(
+        json.dumps({"data": "full", "data_sha256": "x", "versions": versions})
     )
-    assert sentence.count("[number]") == 5
-    assert _service("Release gate").rstrip().endswith(f"\n\n{sentence}")
+    made = json.loads((folder / "results.json").read_text())
+    lines = _gate_paragraph_lines(made, 10)
+    assert lines[0].endswith("on the full month.")
+    assert lines[1] == "slip was expected to fail and passed every check."
+    assert "stopped 0 of 1 versions" in lines[0]
+    _check_gate_paragraph(" ".join(lines), made, 10)
+    without_miss = lines[0]
+    without_clause = " ".join(lines).replace("on the full month.", "on a sample.")
+    for broken in (without_miss, without_clause):
+        try:
+            _check_gate_paragraph(broken, made, 10)
+        except AssertionError:
+            continue
+        raise AssertionError("the check passed a paragraph without the miss or the clause")
+
+
+def test_no_placeholder_is_left_in_the_documents() -> None:
+    files = [ROOT / "README.md", ROOT / "docs" / "sample-audit.md"]
+    files += sorted((ROOT / "docs" / "sales").glob("*.md"))
+    assert len(files) > 2
+    for path in files:
+        assert "[number]" not in path.read_text(), path.name
+
+
+def test_numbers_list_the_gate_figures_with_their_sources() -> None:
+    rows = table_rows((ROOT / "docs" / "numbers.md").read_text())
+    f = _gate_figures(_gate_results(), _gate_entry()["rows"])
+    gate = f"evals/results/{_latest_gate().name}/results.json"
+    measured = {n for n, _, kind, source in rows if kind == "measured" and source == gate}
+    assert measured == {str(f[k]) for k in ("X", "Y", "W", "Z", "N", "M")}
+    assert (f"{_gate_entry()['rows']:,}", "project", "tests/fixtures/SOURCES.json") in {
+        (n, kind, source) for n, _, kind, source in rows
+    }
 
 
 def test_readme_points_each_problem_to_its_service() -> None:
