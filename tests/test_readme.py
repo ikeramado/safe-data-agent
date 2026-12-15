@@ -399,8 +399,11 @@ def test_readme_names_the_other_pieces_without_links() -> None:
 
 def test_numbers_list_the_service_terms_as_offers() -> None:
     rows = table_rows((ROOT / "docs" / "numbers.md").read_text())
-    offers = {number for number, _, kind, _ in rows if kind == "offer"}
-    assert offers == {"5", "4", "48"}
+    offers = [(number, what) for number, what, kind, _ in rows if kind == "offer"]
+    terms = {number for number, what in offers if "sample audit" not in what}
+    audit = {number for number, what in offers if "sample audit" in what}
+    assert terms == {"5", "4", "48"}
+    assert audit == {"3", "2"}
 
 
 def test_readme_holds_no_emoji() -> None:

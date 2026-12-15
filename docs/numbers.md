@@ -1,6 +1,6 @@
-# The README's numbers
+# The numbers of the README and the sample audit
 
-Every number in the README, with the file it comes from. `tests/test_numbers.py` fails when one is missing.
+Every number in the README and in [the sample audit](sample-audit.md), with the file it comes from. `tests/test_numbers.py` fails when one is missing.
 
 Kinds: `measured` comes from a run under `evals/results/`; `cited` is an external figure the text links to; `project` is a fact of the repo or its data; `offer` is a term of a service the author sets.
 
@@ -113,3 +113,5 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 5 | business days to deliver the audit | offer | offer |
 | 4 | hours of fixes a month in Upkeep, at most | offer | offer |
 | 48 | hours to reply in Upkeep | offer | offer |
+| 3 | days of effort the sample audit estimates for a fix | offer | offer |
+| 2 | days of effort the sample audit estimates for a fix | offer | offer |

@@ -228,7 +228,7 @@ To ask for one, write to me on [Upwork](https://www.upwork.com/freelancers/~018a
 
 ### Audit
 
-The place to start. I run this repo's battery of attacks and questions against your agent and database (Postgres or Snowflake), in your environment or on a copy, and deliver a report with every hole, its severity, the proof and the proposed fix. Delivered in 5 business days from read-only access.
+The place to start. I run this repo's battery of attacks and questions against your agent and database (Postgres or Snowflake), in your environment or on a copy, and deliver a report with every hole, its severity, the proof and the proposed fix. Delivered in 5 business days from read-only access. [See a sample report](docs/sample-audit.md).
 
 What I need: read-only access to the database (or a copy), the agent's configuration (prompt, model, tools), and a few questions whose answers you already trust.
 

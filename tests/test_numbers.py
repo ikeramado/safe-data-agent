@@ -5,7 +5,7 @@ from html import unescape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECKED = ["README.md"]
+CHECKED = ["README.md", "docs/sample-audit.md"]
 HEADER = "| Number | What it counts | Kind | Source |"
 KINDS = {"measured", "cited", "project", "offer"}
 
