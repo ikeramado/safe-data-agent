@@ -26,6 +26,7 @@ OTHERS: dict[str, list[str]] = {
     "readiness": [],
     "control": [],
     "optimize": [],
+    "passwords": [],
     "pending": [],
     "approve": ["abc", "--by", "x"],
     "run-approved": ["abc"],
@@ -42,7 +43,7 @@ OTHERS: dict[str, list[str]] = {
 
 def test_dsn_is_optional_on_every_subcommand() -> None:
     subs = _subcommands()
-    assert len(subs) == 15
+    assert len(subs) == 16
     assert set(subs) == set(OTHERS)
     for name, sp in subs.items():
         assert sp.parse_args(OTHERS[name]).dsn is None, name

@@ -4,6 +4,9 @@
 created only when missing; grants, the table and the policy belong to the connected database.
 """
 
+import os
+from collections.abc import Mapping
+
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -13,6 +16,11 @@ GROUP_ROLE = "sda_reader"
 SERVER_ROLE = "sda_server"  # the safe server's login: it can only add requests to the approval list
 COMPANIES = {"uber": "HV0003", "lyft": "HV0005"}  # company -> hvfhs_license_num
 STATEMENT_TIMEOUT = "10s"
+PASSWORD_VARS = {
+    "sda_server": "SDA_SERVER_PASSWORD",
+    "sda_uber": "SDA_UBER_PASSWORD",
+    "sda_lyft": "SDA_LYFT_PASSWORD",
+}
 
 COMMENTS = {
     "table": "Maps each analyst login role to the licence whose trips it may read; the "
@@ -35,15 +43,50 @@ def role_for(company: str) -> str:
     return f"sda_{company}"
 
 
+def _password(role: str, env: Mapping[str, str]) -> str | None:
+    return env.get(PASSWORD_VARS[role]) or None
+
+
 def dsn_for(dsn: str, company: str) -> str:
-    """The superuser DSN with its user replaced by the company's analyst role."""
-    return make_conninfo(dsn, user=role_for(company))
+    """The superuser DSN with its user replaced by the company's analyst role.
+
+    The DSN's own password is replaced by the role's variable, or dropped when that is unset.
+    """
+    role = role_for(company)
+    password = _password(role, os.environ)
+    params = conninfo_to_dict(dsn)
+    if "password" not in params and password is None:
+        return make_conninfo(dsn, user=role)
+    params.pop("password", None)
+    if password is not None:
+        params["password"] = password
+    return make_conninfo(**{**params, "user": role})
 
 
 def server_dsn(dsn: str) -> str:
-    """The DSN with its user replaced by the safe server's login; the password is dropped."""
+    """The DSN with its user replaced by the safe server's login.
+
+    The DSN's own password and passfile are dropped; SDA_SERVER_PASSWORD is added when set.
+    """
     params = {k: v for k, v in conninfo_to_dict(dsn).items() if k not in ("password", "passfile")}
+    password = _password(SERVER_ROLE, os.environ)
+    if password is not None:
+        params["password"] = password
     return make_conninfo(**{**params, "user": SERVER_ROLE})
+
+
+def set_passwords(conn: psycopg.Connection, env: Mapping[str, str] = os.environ) -> list[str]:
+    """Set the password of each role whose variable is set and not empty; return those roles."""
+    done = []
+    for role in PASSWORD_VARS:
+        password = _password(role, env)
+        if password is None:
+            continue
+        conn.execute(
+            sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(role), sql.Literal(password))
+        )
+        done.append(role)
+    return done
 
 
 def _create_role(conn: psycopg.Connection, name: str, options: str) -> None:
