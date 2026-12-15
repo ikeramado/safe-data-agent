@@ -20,7 +20,11 @@
       "license_url": "https://www.nyc.gov/opendata/get-started/what-is-open-data-",
       "selection_rule": "For each day of July 2026 by pickup_datetime, in date order, and for each licence (hvfhs_license_num) in HV0003, HV0005, in that order, the first 60 rows of HV0003 and the first 20 rows of HV0005 of that day in the source file's order; every column and type kept.",
       "sha256": "9d4da5c2d3ef6b6872f3232acdc71304fc3043ef0e23261eb143dfdc31c633b4",
-      "rows": 2480
+      "rows": 2480,
+      "rows_per_day": {
+        "HV0003": 60,
+        "HV0005": 20
+      }
     },
     {
       "file": "taxi_zone_lookup.csv",

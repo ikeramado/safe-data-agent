@@ -5,7 +5,7 @@
     uv run python scripts/fetch_tlc.py --out data/tlc --verify tests/fixtures
 
 Real rows only, every column and type kept, in the file's order: the test slice is the first
-ROWS_PER_LICENCE rows of each licence; the gate sample is the first GATE_ROWS rows of each
+ROWS_PER_LICENCE rows of each licence; the gate sample is the first GATE_ROWS_PER_DAY rows of each
 licence on every day of July.
 """
 
@@ -18,6 +18,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 import pyarrow as pa
@@ -36,7 +37,7 @@ LICENCE_COLUMN = "hvfhs_license_num"
 ROWS_PER_LICENCE = 1000
 PICKUP_COLUMN = "pickup_datetime"
 GATE_DAYS = tuple(dt.date(2026, 7, d) for d in range(1, 32))
-GATE_ROWS = {"HV0003": 60, "HV0005": 20}  # rows per day; Uber's larger, as in the month
+GATE_ROWS_PER_DAY = {"HV0003": 60, "HV0005": 20}  # Uber's larger, as in the month
 LICENCE_NAME = "NYC Open Data Law (NYC Administrative Code, Title 23, Chapter 5)"
 LICENCE_URL = "https://www.nyc.gov/opendata/get-started/what-is-open-data-"
 MANIFEST_NAME = "SOURCES.json"
@@ -51,7 +52,8 @@ SELECTION_RULE = (
 GATE_SELECTION_RULE = (
     f"For each day of July 2026 by {PICKUP_COLUMN}, in date order, and for each licence "
     f"({LICENCE_COLUMN}) in {', '.join(LICENCES)}, in that order, the first "
-    f"{GATE_ROWS['HV0003']} rows of HV0003 and the first {GATE_ROWS['HV0005']} rows of HV0005 "
+    f"{GATE_ROWS_PER_DAY['HV0003']} rows of HV0003 and the first "
+    f"{GATE_ROWS_PER_DAY['HV0005']} rows of HV0005 "
     "of that day in the source file's order; every column and type kept."
 )
 
@@ -156,35 +158,50 @@ def select_from_file(path: Path) -> pa.Table:
     return select_rows(pa.concat_tables(groups))
 
 
-def select_days(
-    table: pa.Table,
-    days: tuple[dt.date, ...] = GATE_DAYS,
-    counts: dict[str, int] = GATE_ROWS,
-) -> pa.Table:
-    """Day by day, licence by licence, the first counts[licence] rows in the table's order.
+def select_per_day(table: pa.Table, rows_per_day: dict[str, int] = GATE_ROWS_PER_DAY) -> pa.Table:
+    """Day by day in date order, licence by licence in the mapping's order, the first rows.
 
-    A day with fewer rows of a licence keeps what there is.
+    The rows are the first rows_per_day[licence] of that licence and day in the table's order.
+    A day with fewer rows than asked keeps what it has, with no error.
     """
     pickups = table[PICKUP_COLUMN]
+    days = sorted({d for d in pc.cast(pickups, pa.date32()).unique().to_pylist() if d})
     parts = [table.slice(0, 0)]
     for day in days:
         start = dt.datetime.combine(day, dt.time.min)
         end = start + dt.timedelta(days=1)
         on_day = table.filter(pc.and_(pc.greater_equal(pickups, start), pc.less(pickups, end)))
-        for lic, n in counts.items():
+        for lic, n in rows_per_day.items():
             parts.append(on_day.filter(pc.equal(on_day[LICENCE_COLUMN], lic)).slice(0, n))
     return pa.concat_tables(parts)
 
 
-def select_days_from_file(path: Path) -> pa.Table:
-    """select_days over a parquet file, one row group at a time, until every day is full."""
+def select_per_day_from_file(path: Path) -> pa.Table:
+    """select_per_day over the days of July in a parquet file, one row group at a time.
+
+    Stops reading when every day is full. FetchError names the first day and licence that
+    stays short once the file is read through: a sample with a short day is never built.
+    """
     f = pq.ParquetFile(path)
-    full = len(GATE_DAYS) * sum(GATE_ROWS.values())
+    full = len(GATE_DAYS) * sum(GATE_ROWS_PER_DAY.values())
+    first, last = GATE_DAYS[0], GATE_DAYS[-1] + dt.timedelta(days=1)
     kept = f.schema_arrow.empty_table()
     for i in range(f.num_row_groups):
-        kept = select_days(pa.concat_tables([kept, f.read_row_group(i)]))
+        group = f.read_row_group(i)
+        pickups = group[PICKUP_COLUMN]
+        in_july = pc.and_(
+            pc.greater_equal(pickups, dt.datetime.combine(first, dt.time.min)),
+            pc.less(pickups, dt.datetime.combine(last, dt.time.min)),
+        )
+        kept = select_per_day(pa.concat_tables([kept, group.filter(in_july)]))
         if kept.num_rows == full:
             break
+    pickups = pc.cast(kept[PICKUP_COLUMN], pa.date32()).to_pylist()
+    got = Counter(zip(pickups, kept[LICENCE_COLUMN].to_pylist(), strict=True))
+    for day in GATE_DAYS:
+        for lic, n in GATE_ROWS_PER_DAY.items():
+            if got[(day, lic)] < n:
+                raise FetchError(f"{day} licence {lic} has {got[(day, lic)]} rows, fewer than {n}")
     return kept
 
 
@@ -211,7 +228,7 @@ def first_difference(a: pa.Table, b: pa.Table) -> str | None:
 # each committed sample, the function that selects its rows from the full month, and its rule
 SAMPLES = (
     (SAMPLE_NAME, select_from_file, SELECTION_RULE),
-    (GATE_SAMPLE_NAME, select_days_from_file, GATE_SELECTION_RULE),
+    (GATE_SAMPLE_NAME, select_per_day_from_file, GATE_SELECTION_RULE),
 )
 
 
@@ -234,7 +251,10 @@ def build_manifest(out: Path, sample: Path) -> dict:
     files = []
     for name, _, rule in SAMPLES:
         rows = pq.ParquetFile(sample / name).metadata.num_rows
-        files.append(_entry(trips, TRIPS_URL, sample / name, rule, rows))
+        entry = _entry(trips, TRIPS_URL, sample / name, rule, rows)
+        if name == GATE_SAMPLE_NAME:
+            entry["rows_per_day"] = dict(GATE_ROWS_PER_DAY)
+        files.append(entry)
     rows = pacsv.read_csv(sample / ZONES_NAME).num_rows
     rule = "The whole file, copied unchanged."
     files.append(_entry(zones, ZONES_URL, sample / ZONES_NAME, rule, rows))

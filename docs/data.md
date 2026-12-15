@@ -1,6 +1,6 @@
 # Data: sources, licence, columns
 
-Only real TLC rows are used: no synthetic records. The samples in `tests/fixtures/` is
+Only real TLC rows are used: no synthetic records. The samples in `tests/fixtures/` are
 copied from the TLC's files by `scripts/fetch_tlc.py`; `tests/fixtures/SOURCES.json` records each
 file's source URL, the full source file's SHA-256 and size, the licence, the selection rule, and
 the fixture file's own SHA-256 and row count.

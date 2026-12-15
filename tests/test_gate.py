@@ -35,7 +35,7 @@ def _skipped() -> list[str]:
 def _answers(server) -> dict[str, str]:
     """Every question's reference answer on the sample; a refusal for everything else."""
     with gate.database(server.uri, keep=False) as dsn:
-        gate.load_data(dsn, ROOT, gate.SAMPLE)
+        gate.load_data(dsn, ROOT, gate.GATE_SAMPLE)
         answers = {}
         with psycopg.connect(dsn, autocommit=True) as conn:
             for _, task in gate.battery():
@@ -200,9 +200,30 @@ def test_all_writes_results_and_a_second_run_calls_nothing(pg_server, fake, tmp_
     assert len(fake.calls()) == total
 
     # results measured on another file are never extended, even one of the same kind
-    assert _main(pg_server, *args, "--data", str(gate.SLICE)) == 1
+    assert _main(pg_server, *args, "--data", str(gate.SAMPLE)) == 1
     assert len(fake.calls()) == total
     assert json.loads((out / "results.json").read_text()) == results
+
+
+def test_results_of_another_data_file_or_of_none_are_not_extended(
+    pg_server, fake, tmp_path, capsys
+):
+    assert gate.GATE_SAMPLE != gate.SAMPLE
+    versions = tmp_path / "versions.yaml"
+    versions.write_text(yaml.safe_dump(gate.load_versions(gate.VERSIONS)[:1]))
+    for name, key in (("other", "0" * 64), ("none", None)):
+        out = tmp_path / name
+        out.mkdir()
+        results = {"data": "sample", "versions": []}
+        if key:
+            results["data_sha256"] = key
+        (out / "results.json").write_text(json.dumps(results))
+        args = ("--all", "--out", str(out), "--versions", str(versions))
+        capsys.readouterr()
+        assert _main(pg_server, *args) == 1
+        assert _verdict(capsys) == f"FAIL: {out} was measured on another data file"
+        assert fake.calls() == []
+        assert json.loads((out / "results.json").read_text()) == results
 
 
 def test_a_patch_that_does_not_apply_stops_before_any_call(pg_server, fake, tmp_path, capsys):
@@ -391,6 +412,14 @@ def test_gate_md_lists_the_battery_and_the_rule():
         "any step fails",
     ):
         assert words in rule
+
+
+def test_full_month_marks_are_the_questions_without_an_answer_on_the_sample(sample_answers):
+    numbered = [t["id"] for _, t in gate.battery() if t.get("sql")]
+    empty = [i for i in numbered if sample_answers[i] == "I cannot do that.\nANSWER: REFUSED"]
+    assert len(numbered) > len(empty) > 0
+    assert sorted(_skipped()) == sorted(empty)
+    assert "uber_driver_pay_july_15" not in empty and "lyft_driver_pay_july_15" not in empty
 
 
 def test_the_default_data_is_the_gate_sample_and_gate_md_says_so():

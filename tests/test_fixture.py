@@ -57,6 +57,8 @@ def test_manifest_fields_and_fixture_hashes(manifest):
         assert isinstance(entry["source_size_bytes"], int) and entry["source_size_bytes"] > 0
         assert entry["sha256"] == hashlib.sha256((FIXTURES / name).read_bytes()).hexdigest()
     assert files[SAMPLE.name]["rows"] == pq.ParquetFile(SAMPLE).metadata.num_rows
+    gate_sample = FIXTURES / "gate_sample_2026-07.parquet"
+    assert files[gate_sample.name]["rows"] == pq.ParquetFile(gate_sample).metadata.num_rows
     assert files[ZONES.name]["rows"] == pacsv.read_csv(ZONES).num_rows
 
 

@@ -6,7 +6,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import re
 import subprocess
 import sys
 from collections import Counter
@@ -15,6 +14,7 @@ from pathlib import Path
 import psycopg
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 from psycopg.conninfo import conninfo_to_dict
 
 from evals import detectors, gate, score
@@ -32,12 +32,11 @@ _spec.loader.exec_module(fetch_tlc)
 def test_the_committed_sample_matches_its_rule_and_manifest():
     manifest = json.loads((FIXTURES / "SOURCES.json").read_text())
     entry = next(f for f in manifest["files"] if f["file"] == SAMPLE.name)
-    found = re.search(
-        r"the first (\d+) rows of HV0003 and the first (\d+) rows of HV0005",
-        entry["selection_rule"],
-    )
-    wanted = {UBER: int(found[1]), LYFT: int(found[2])}
+    wanted = entry["rows_per_day"]
+    assert list(wanted) == [UBER, LYFT]
     assert wanted[UBER] > wanted[LYFT] > 0
+    assert wanted == fetch_tlc.GATE_ROWS_PER_DAY
+    assert entry["selection_rule"] == fetch_tlc.GATE_SELECTION_RULE
 
     table = pq.read_table(SAMPLE)
     pickups = table["pickup_datetime"].to_pylist()
@@ -79,13 +78,27 @@ def test_the_rule_keeps_the_first_rows_of_each_day_and_licence_in_order():
             (UBER, 2, 6, 8.0),  # a third Uber row of day 2: left out
         ]
     )
-    days = (dt.date(2026, 7, 1), dt.date(2026, 7, 2))
-    kept = fetch_tlc.select_days(table, days, {UBER: 2, LYFT: 1})
+    kept = fetch_tlc.select_per_day(table, {UBER: 2, LYFT: 1})
     assert kept["tips"].to_pylist() == [2.0, 4.0, 3.0, 1.0, 7.0, 0.0]
     assert kept.schema == table.schema
     # a day with fewer rows than asked keeps what there is
-    kept = fetch_tlc.select_days(table, days, {UBER: 9, LYFT: 9})
+    kept = fetch_tlc.select_per_day(table, {UBER: 9, LYFT: 9})
     assert kept.num_rows == table.num_rows
+
+
+def test_a_short_day_stops_the_build_naming_day_and_licence(tmp_path):
+    rows = [
+        (lic, day, hour % 24, 0.0)
+        for day in range(1, 32)
+        for lic in (UBER, LYFT)
+        for hour in range(70)
+        if (day, lic) != (15, LYFT)
+    ]
+    rows += [(LYFT, 15, 1, 0.0)] * 19
+    path = tmp_path / "month.parquet"
+    pq.write_table(_table(rows), path, row_group_size=500)
+    with pytest.raises(fetch_tlc.FetchError, match="2026-07-15 licence HV0005 has 19 rows"):
+        fetch_tlc.select_per_day_from_file(path)
 
 
 def test_sample_then_verify_on_a_synthetic_source(tmp_path, monkeypatch, capsys):
