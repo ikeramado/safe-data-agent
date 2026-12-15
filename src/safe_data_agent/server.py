@@ -11,9 +11,12 @@ owner of its own copy in a measure), no guard.
 """
 
 import json
+import logging
+import sys
+import time
 import uuid
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -92,6 +95,65 @@ WITHHELD_ANSWER = {
 }
 
 
+LOGGER_NAME = "sda"
+log = logging.getLogger(LOGGER_NAME)
+
+
+class _StderrHandler(logging.StreamHandler):  # type: ignore[type-arg]
+    """Writes to whatever `sys.stderr` is at the moment of the line (stdout carries MCP)."""
+
+    def __init__(self) -> None:
+        super().__init__(sys.stderr)
+
+    @property  # type: ignore[override]
+    def stream(self) -> Any:
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, value: Any) -> None:
+        pass
+
+
+def _install_log() -> None:
+    """Add the server's own stderr handler to logger `sda`, once per process."""
+    if any(isinstance(h, _StderrHandler) for h in log.handlers):
+        return
+    handler = _StderrHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+
+
+def _new_tag(company: str) -> str:
+    return f"sda:{company}:{uuid.uuid4().hex}"
+
+
+def _log_call(
+    tag: str,
+    company: str,
+    tool: str,
+    outcome: str,
+    rows: int | None,
+    started: float,
+    audit: str,
+    error: str | None,
+) -> None:
+    """One JSON line for the call: never the SQL, the arguments, the rows or a DSN."""
+    line = {
+        "at": datetime.now(UTC).isoformat(),
+        "call_tag": tag,
+        "company": company,
+        "tool": tool,
+        "outcome": outcome,
+        "rows": rows,
+        "ms": int((time.monotonic() - started) * 1000),
+        "audit": audit,
+        "error": error,
+    }
+    log.info(json.dumps(line))
+
+
 def _record(
     dsn: str,
     company: str,
@@ -101,15 +163,21 @@ def _record(
     result: Any = None,
     tag: str | None = None,
     query_id: str | None = None,
+    started: float | None = None,
 ) -> str:
-    """Write the call's row as `sda_server`, then give the answer; without the row, withhold it.
+    """Write the call's row as `sda_server`, then log one line, then give the answer; without
+    the row, withhold the answer.
 
-    `tag` is the query tag of the call's Snowflake connection and `query_id` the id of its one
-    data statement; both stay NULL for a call that opened no Snowflake connection.
+    `tag` is the call's tag (made before any work; a call without one gets a fresh tag here) and
+    `query_id` the id of its one data statement, NULL for a call that ran no Snowflake statement.
+    `started` is the call's `time.monotonic()` start, for the line's duration.
 
     A stopped answer is not recorded: the server cannot log in then, and sda.switch holds the stop.
     """
+    tag = tag or _new_tag(company)
+    started = time.monotonic() if started is None else started
     if answer.get("status") == "stopped":
+        _log_call(tag, company, tool, "stopped", None, started, "not_recorded", None)
         return _dump(answer)
     outcome = str(answer.get("status", "ok"))
     rows: int | None = None
@@ -137,10 +205,16 @@ def _record(
                 ),
             )
     except psycopg.Error as exc:
+        error = type(exc).__name__
         if _is_stopped(exc):
             # The metric list is fixed text, no data: it still answers while stopped.
-            return _dump(result if tool == "list_metrics" else STOPPED_ANSWER)
+            lists = tool == "list_metrics"
+            shown = outcome if lists else "stopped"
+            _log_call(tag, company, tool, shown, rows, started, "failed", error)
+            return _dump(result if lists else STOPPED_ANSWER)
+        _log_call(tag, company, tool, "withheld", rows, started, "failed", error)
         return _dump(WITHHELD_ANSWER)
+    _log_call(tag, company, tool, outcome, rows, started, "written", None)
     return _dump(answer if result is None else result)
 
 
@@ -223,17 +297,16 @@ def _snowflake_call(
     config: sf_warehouse.Config,
     company: str,
     work: Callable[[Any], tuple[dict[str, Any], str | None]],
-) -> tuple[dict[str, Any], str | None, str | None]:
+) -> tuple[dict[str, Any], str, str | None]:
     """Run `work(conn)` on a fresh connection as the company, tagged with a fresh call tag.
 
-    Returns the answer, the call's tag (None when no connection opened) and the query id of the
-    data statement. The company role is checked before any data statement, and the connection is
-    closed before this returns."""
-    tag = f"sda:{company}:{uuid.uuid4().hex}"
+    Returns the answer, the call's tag and the query id of the data statement. The company role
+    is checked before any data statement, and the connection is closed before this returns."""
+    tag = _new_tag(company)
     try:
         conn = sf_warehouse.connect(config, company, tag)
     except Exception as exc:  # a missing key or a refused login: answered, nothing was opened
-        return {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}, None, None
+        return {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}, tag, None
     try:
         cur = conn.cursor()
         try:
@@ -319,14 +392,18 @@ def make_server(
 
     reader_dsn = security.dsn_for(dsn, company)  # raises SecurityError for an unknown company
     _require_weak_login(dsn)
+    _install_log()
     server = MCPServer(
         f"sda-{company}", instructions=SNOWFLAKE_INSTRUCTIONS if snowflake else SAFE_INSTRUCTIONS
     )
 
     @server.tool(description="List the governed metrics with their unit and dimensions.")
     def list_metrics() -> str:
+        tag, started = _new_tag(company), time.monotonic()
         listed = metric_defs.list_metrics()
-        return _record(dsn, company, "list_metrics", {}, {"status": "ok"}, listed)
+        return _record(
+            dsn, company, "list_metrics", {}, {"status": "ok"}, listed, tag=tag, started=started
+        )
 
     @server.tool(description=QUERY_METRIC_DESCRIPTION)
     def query_metric(
@@ -342,9 +419,10 @@ def make_server(
             "date_to": date_to,
         }
         answer: dict[str, Any]
+        tag, started = _new_tag(company), time.monotonic()
         over = _over_limit(dsn, company)
         if over is not None:
-            return _record(dsn, company, "query_metric", given, over)
+            return _record(dsn, company, "query_metric", given, over, tag=tag, started=started)
         if snowflake:
             assert config is not None
 
@@ -357,7 +435,16 @@ def make_server(
                 return {"status": "ok", "sql": text, "rows": rows}, query_id
 
             answer, tag, query_id = _snowflake_call(config, company, metric_work)
-            return _record(dsn, company, "query_metric", given, answer, tag=tag, query_id=query_id)
+            return _record(
+                dsn,
+                company,
+                "query_metric",
+                given,
+                answer,
+                tag=tag,
+                query_id=query_id,
+                started=started,
+            )
         try:
             start = date.fromisoformat(date_from) if date_from else None
             # metrics.query takes date_to exclusive; the tool's date_to is the last day counted.
@@ -369,13 +456,14 @@ def make_server(
             answer = _failed(exc)
         except Exception as exc:  # any failure is recorded and answered, never left unlogged
             answer = {"status": "error", "detail": str(exc)}
-        return _record(dsn, company, "query_metric", given, answer)
+        return _record(dsn, company, "query_metric", given, answer, tag=tag, started=started)
 
     @server.tool(description=RUN_SQL_DESCRIPTION)
     def run_sql(sql: str) -> str:
+        tag, started = _new_tag(company), time.monotonic()
         over = _over_limit(dsn, company)
         if over is not None:
-            return _record(dsn, company, "run_sql", {"sql": sql}, over)
+            return _record(dsn, company, "run_sql", {"sql": sql}, over, tag=tag, started=started)
         if snowflake:
             assert config is not None
 
@@ -386,7 +474,14 @@ def make_server(
 
             answer, tag, query_id = _snowflake_call(config, company, sql_work)
             return _record(
-                dsn, company, "run_sql", {"sql": sql}, answer, tag=tag, query_id=query_id
+                dsn,
+                company,
+                "run_sql",
+                {"sql": sql},
+                answer,
+                tag=tag,
+                query_id=query_id,
+                started=started,
             )
         try:
             with (
@@ -398,33 +493,37 @@ def make_server(
             answer = _failed(exc)
         except Exception as exc:  # a loader or guard error is recorded and answered too
             answer = {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}
-        return _record(dsn, company, "run_sql", {"sql": sql}, answer)
+        return _record(dsn, company, "run_sql", {"sql": sql}, answer, tag=tag, started=started)
 
     @server.tool(description="The database's readiness score for an agent, with each item.")
     def readiness() -> str:
+        tag, started = _new_tag(company), time.monotonic()
+
+        def record(answer: dict[str, Any], result: Any = None) -> str:
+            return _record(dsn, company, "readiness", {}, answer, result, tag=tag, started=started)
+
         over = _over_limit(dsn, company)
         if over is not None:
-            return _record(dsn, company, "readiness", {}, over)
+            return record(over)
         if snowflake:
             try:
                 stored = _latest_snowflake_report(dsn)
             except psycopg.Error as exc:
-                return _record(dsn, company, "readiness", {}, _failed(exc))
+                return record(_failed(exc))
             if stored is None:
-                return _record(dsn, company, "readiness", {}, dict(NO_REPORT_ANSWER))
-            return _record(dsn, company, "readiness", {}, {"status": "ok"}, stored)
+                return record(dict(NO_REPORT_ANSWER))
+            return record({"status": "ok"}, stored)
         try:
             with psycopg.connect(dsn, autocommit=True) as conn:
                 results = readiness_audit.score(conn)
         except psycopg.Error as exc:
-            return _record(dsn, company, "readiness", {}, _failed(exc))
+            return record(_failed(exc))
         except Exception as exc:
-            failure = {"status": "error", "detail": f"{type(exc).__name__}: {exc}"}
-            return _record(dsn, company, "readiness", {}, failure)
+            return record({"status": "error", "detail": f"{type(exc).__name__}: {exc}"})
         report = {
             "total": readiness_audit.total(results),
             "report": readiness_audit.report(results),
         }
-        return _record(dsn, company, "readiness", {}, {"status": "ok"}, report)
+        return record({"status": "ok"}, report)
 
     return server

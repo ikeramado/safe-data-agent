@@ -175,13 +175,31 @@ def test_audit_row_holds_the_query_id_and_tag(
     assert rows[0][2] == calls[0][1]
 
 
-def test_postgres_call_logs_null_and_server_cannot_read_query_id(
+def test_snowflake_call_line_and_row_share_the_tag_it_made(
+    dsn: str,
+    tlc_db: psycopg.Connection,
+    calls: list[tuple[str, str | None]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = snowflake_server(dsn)
+    capsys.readouterr()
+    call(server, "query_metric", {"metrics": ["trips"]})
+    call(server, "run_sql", {"sql": "SELECT COUNT(*) FROM tlc.zones"})
+    lines = [json.loads(x) for x in capsys.readouterr().err.splitlines() if x.strip()]
+    rows = tlc_db.execute("SELECT call_tag FROM sda.audit ORDER BY id").fetchall()
+    made = [tag for _, tag in calls]
+    assert len(made) == 2 and len(lines) == 2
+    assert [line["call_tag"] for line in lines] == made == [r[0] for r in rows]
+
+
+def test_postgres_call_tags_its_row_and_server_cannot_read_query_id(
     dsn: str, tlc_db: psycopg.Connection
 ) -> None:
     server = make_server("safe", "uber", security.server_dsn(dsn))
     assert call(server, "query_metric", {"metrics": ["trips"]})["status"] == "ok"
     row = tlc_db.execute("SELECT query_id, call_tag FROM sda.audit").fetchall()
-    assert row == [(None, None)]
+    assert len(row) == 1 and row[0][0] is None
+    assert re.fullmatch(r"sda:uber:[0-9a-f]{32}", row[0][1])
     with psycopg.connect(security.server_dsn(dsn), autocommit=True) as conn:
         conn.execute("SELECT company, tool, at, rows FROM sda.audit").fetchall()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
