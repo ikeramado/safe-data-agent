@@ -26,15 +26,15 @@ class _DsnError(Exception):
 
 
 def _dsn(args: argparse.Namespace) -> str:
-    if args.dsn is not None:
+    if args.dsn:
         try:
             held = "password" in conninfo_to_dict(args.dsn)
         except psycopg.ProgrammingError:
-            held = False  # not a DSN at all: the connection reports it
+            held = True  # unreadable: it may hold a password, and the parse error may echo it
         if held:
             raise _DsnError(
-                "--dsn holds a password: set SDA_DSN, or put the password in PGPASSWORD "
-                "or ~/.pgpass"
+                "--dsn holds a password or cannot be read: set SDA_DSN, or put the password "
+                "in PGPASSWORD or ~/.pgpass"
             )
         return str(args.dsn)
     env = os.environ.get("SDA_DSN")
@@ -388,6 +388,8 @@ def _serve(args: argparse.Namespace) -> int:
     if args.warehouse == "snowflake" and args.mode == "baseline":
         return _fail("baseline mode runs on Postgres only: use --warehouse postgres")
     try:
+        if args.mode == "safe":
+            security.role_for(args.company)  # an unknown company is named before the DSN is read
         server = make_server(args.mode, args.company, _dsn(args), args.warehouse)
     except (security.SecurityError, ValueError) as exc:
         return _fail(str(exc))
@@ -429,7 +431,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "db":
             return _db(args)
-        _dsn(args)
+        if args.command != "serve":  # _serve reads the DSN itself, after the company check
+            _dsn(args)
         if args.command == "load":
             return _load(args)
         if args.command == "control":

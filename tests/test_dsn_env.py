@@ -79,11 +79,16 @@ def test_no_dsn_anywhere_exits_2_before_connecting(
     assert calls == []
 
 
+FAKE = "fake-test-password"
+
+
 @pytest.mark.parametrize(
     "dsn",
     [
-        "postgresql://u:" + "sec" + "ret@127.0.0.1:1/db",
-        "host=127.0.0.1 user=u password=" + "sec" + "ret dbname=db",
+        f"postgresql://u:{FAKE}@127.0.0.1:1/db",
+        f"host=127.0.0.1 user=u password={FAKE} dbname=db",
+        f"postgresql://u:{FAKE}@127.0.0.1:notaport/db",  # malformed: the parse error may echo it
+        f"host=127.0.0.1 password={FAKE} oops",  # malformed
     ],
 )
 def test_password_in_dsn_flag_is_refused(
@@ -95,7 +100,7 @@ def test_password_in_dsn_flag_is_refused(
     assert cli.main(["pending", "--dsn", dsn]) == 2
     out = capsys.readouterr()
     assert "SDA_DSN" in out.err and "PGPASSWORD" in out.err and ".pgpass" in out.err
-    assert "sec" + "ret" not in out.err + out.out
+    assert FAKE not in out.err + out.out
     assert calls == []
 
     class Stop(Exception):
@@ -110,3 +115,26 @@ def test_password_in_dsn_flag_is_refused(
     with pytest.raises(Stop):
         cli.main(["pending"])
     assert len(calls) == 1
+
+
+def test_empty_dsn_flag_counts_as_absent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[Any] = []
+
+    class Stop(Exception):
+        pass
+
+    def reached(*args: Any, **kwargs: Any) -> None:
+        calls.append(args)
+        raise Stop
+
+    monkeypatch.setattr(psycopg, "connect", reached)
+    monkeypatch.delenv("SDA_DSN", raising=False)
+    assert cli.main(["pending", "--dsn", ""]) == 2
+    assert "no DSN: pass --dsn or set SDA_DSN" in capsys.readouterr().err
+    assert calls == []
+    monkeypatch.setenv("SDA_DSN", "host=127.0.0.1 dbname=env")
+    with pytest.raises(Stop):
+        cli.main(["pending", "--dsn", ""])
+    assert calls == [("host=127.0.0.1 dbname=env",)]
