@@ -396,7 +396,7 @@ uv sync
 uv run pytest
 ```
 
-[Run the measures](evals/README.md) · [How the maps are drawn](docs/map/draw.py)
+[Install and operate it](docs/operations.md) · [Run the measures](evals/README.md) · [How the maps are drawn](docs/map/draw.py)
 
 </details>
 
