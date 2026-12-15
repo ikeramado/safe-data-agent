@@ -400,9 +400,15 @@ def test_readme_names_the_other_pieces_without_links() -> None:
 def test_numbers_list_the_service_terms_as_offers() -> None:
     rows = table_rows((ROOT / "docs" / "numbers.md").read_text())
     offers = [(number, what) for number, what, kind, _ in rows if kind == "offer"]
-    terms = {number for number, what in offers if "sample audit" not in what}
+    terms = {
+        number
+        for number, what in offers
+        if "sample audit" not in what and "project catalog" not in what
+    }
     audit = {number for number, what in offers if "sample audit" in what}
+    catalog = {number for number, what in offers if "project catalog" in what}
     assert terms == {"5", "4", "48"}
+    assert catalog == {"750", "1,500", "2,500", "5", "10", "4", "48", "450"}
     assert audit == {"3", "2"}
 
 
