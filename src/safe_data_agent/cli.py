@@ -74,6 +74,9 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("control", help="install the control tables and guards on a Postgres")
     p.add_argument("--dsn", help=DSN_HELP)
 
+    p = sub.add_parser("passwords", help="set each role's password from its environment variable")
+    p.add_argument("--dsn", help=DSN_HELP)
+
     p = sub.add_parser("optimize", help="index and analyze the loaded data")
     p.add_argument("--dsn", help=DSN_HELP)
 
@@ -195,6 +198,7 @@ def _load(args: argparse.Namespace) -> int:
         load.optimize(conn)
         security.apply(conn)
         guard.install(conn)
+        security.set_passwords(conn)
         snapshot.install(conn)
     for table, count in counts.items():
         print(f"{table}: {count}")
@@ -467,6 +471,11 @@ def main(argv: list[str] | None = None) -> int:
                 return _limits(conn, args)
             if args.command == "optimize":
                 return _optimize(conn)
+            if args.command == "passwords":
+                done = security.set_passwords(conn)
+                for role in security.PASSWORD_VARS:
+                    print(f"password {'set' if role in done else 'unchanged'}: {role}")
+                return 0
             if args.command == "snapshots":
                 return _snapshots(conn)
             if args.warehouse == "snowflake":
