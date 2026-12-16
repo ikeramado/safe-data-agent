@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -212,11 +213,12 @@ def _serve(cluster: Cluster, env_extra: dict[str, str]) -> subprocess.CompletedP
         },
     ]
     code = "import sys; from safe_data_agent.cli import main; sys.exit(main(sys.argv[1:]))"
+    errfile = tempfile.TemporaryFile(mode="w+")  # a file, so a chatty stderr never blocks
     proc = subprocess.Popen(
         [sys.executable, "-c", code, "serve", "--mode", "safe", "--company", "uber"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=errfile,
         text=True,
         env=env,
     )
@@ -236,10 +238,13 @@ def _serve(cluster: Cluster, env_extra: dict[str, str]) -> subprocess.CompletedP
             lines.append(line)
             if line.startswith("{") and json.loads(line).get("id") == 3:
                 break
-        rest, err = proc.communicate()  # closes stdin, then waits for the exit
+        rest, _ = proc.communicate()  # closes stdin, then waits for the exit
+        errfile.seek(0)
+        err = errfile.read()
     finally:
         timer.cancel()
         proc.kill()
+        errfile.close()
     return subprocess.CompletedProcess(proc.args, proc.returncode, "".join(lines) + rest, err)
 
 
@@ -254,7 +259,9 @@ def test_serve_subprocess_logs_in_with_the_server_password(cluster: Cluster) -> 
     replies = _replies(done)
     assert 2 in replies and 3 in replies, done.stdout[-1500:] + done.stderr
     names = [t["name"] for t in replies[2]["result"]["tools"]]
-    assert sorted(names) == sorted(["list_metrics", "query_metric", "run_sql", "readiness"])
+    assert sorted(names) == sorted(["list_metrics", "query_metric", "run_sql", "readiness"]), (
+        done.stderr
+    )
     out = json.loads(replies[3]["result"]["content"][0]["text"])
     assert out["rows"] == [["HV0003"]], done.stderr
 

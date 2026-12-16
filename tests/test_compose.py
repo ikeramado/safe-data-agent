@@ -178,9 +178,9 @@ def test_piped_compose_runs_take_no_tty():
             continue
         if not any(k.arg == "input" for k in node.keywords):
             continue
-        command = node.args[0] if node.args else None
-        if not isinstance(command, ast.List):
-            continue
+        keyed = [k.value for k in node.keywords if k.arg == "args"]
+        command = node.args[0] if node.args else (keyed[0] if keyed else None)
+        assert isinstance(command, ast.List), "a piped subprocess.run needs a visible list"
         words = [e.value for e in command.elts if isinstance(e, ast.Constant)]
         if words[:3] != ["docker", "compose", "run"]:
             continue
