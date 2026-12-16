@@ -394,7 +394,10 @@ def _serve(args: argparse.Namespace) -> int:
     try:
         if args.mode == "safe":
             security.role_for(args.company)  # an unknown company is named before the DSN is read
-        server = make_server(args.mode, args.company, _dsn(args), args.warehouse)
+        dsn = _dsn(args)
+        if args.mode == "safe":
+            dsn = security.server_dsn(dsn)  # the safe server logs in as sda_server
+        server = make_server(args.mode, args.company, dsn, args.warehouse)
     except (security.SecurityError, ValueError) as exc:
         return _fail(str(exc))
     server.run("stdio")
