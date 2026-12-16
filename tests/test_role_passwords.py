@@ -258,10 +258,12 @@ def test_serve_subprocess_logs_in_with_the_server_password(cluster: Cluster) -> 
     assert done.returncode == 0, done.stderr
     replies = _replies(done)
     assert 2 in replies and 3 in replies, done.stdout[-1500:] + done.stderr
+    assert "result" in replies[2], f"{replies[2]} {done.stderr}"
     names = [t["name"] for t in replies[2]["result"]["tools"]]
     assert sorted(names) == sorted(["list_metrics", "query_metric", "run_sql", "readiness"]), (
         done.stderr
     )
+    assert replies[3].get("result", {}).get("content"), f"{replies[3]} {done.stderr}"
     out = json.loads(replies[3]["result"]["content"][0]["text"])
     assert out["rows"] == [["HV0003"]], done.stderr
 

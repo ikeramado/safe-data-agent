@@ -185,14 +185,19 @@ def test_piped_compose_runs_take_no_tty():
         command = node.args[0] if node.args else (keyed[0] if keyed else None)
         assert isinstance(command, ast.List), "a piped subprocess.run needs a visible list"
         head = command.elts[:3]
-        if not all(isinstance(e, ast.Constant) for e in head):
-            continue
+        assert len(head) == 3 and all(
+            isinstance(e, ast.Constant) for e in head
+        ), f"a piped subprocess.run has an unexpected shape: {ast.unparse(command)}"
         if [e.value for e in head if isinstance(e, ast.Constant)] != ["docker", "compose", "run"]:
             continue
         words = [e.value for e in command.elts if isinstance(e, ast.Constant)]
         found += 1
         assert "-T" in words
-        assert "-i" not in words
+        for w in words:
+            assert isinstance(w, str)
+            assert w != "--interactive", w
+            short = w.startswith("-") and not w.startswith("--")
+            assert not (short and w != "-T" and ("i" in w or "t" in w)), w
     assert found >= 1
 
 
