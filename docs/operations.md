@@ -131,7 +131,7 @@ Each company's calls and rows per hour are set with `sda limits`.
 Postgres. Do the steps in this order, as the operator:
 
 1. Change the role's variable (`SDA_SERVER_PASSWORD`, `SDA_UBER_PASSWORD` or `SDA_LYFT_PASSWORD`) in `.env`, or in the environment.
-2. Set the new password in Postgres:
+2. Set the new password in Postgres. `sda load` and `sda passwords` send each password to Postgres only as a SCRAM-SHA-256 hash, so it is never in the server log:
 
 ```sh
 sda passwords
@@ -139,7 +139,7 @@ sda passwords
 
 3. Restart the company's agent service so it reads the new value: `agent-uber` or `agent-lyft` (both, after a change of `SDA_SERVER_PASSWORD`).
 
-Change `POSTGRES_PASSWORD` the same way, with `ALTER ROLE postgres PASSWORD` run by hand, then restart `db` and the services.
+Change `POSTGRES_PASSWORD` the same way, with `ALTER ROLE postgres PASSWORD` run by hand, then restart `db` and the services. Unlike `sda passwords`, the manual `ALTER ROLE` sends the password in plaintext, and it can reach the server log.
 
 Snowflake. A service user holds two public keys, so the key can change with no gap. Run these in Snowflake as a user that can alter the service user, for each `SDA_<WHO>_SVC`:
 
