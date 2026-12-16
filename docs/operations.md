@@ -128,9 +128,7 @@ Each company's calls and rows per hour are set with `sda limits`.
 
 ## Rotate passwords and keys
 
-Postgres. `sda load` and `sda passwords` send each password to Postgres only as a SCRAM-SHA-256 hash, so it is never in the server log.
-
-For a password, do the steps in this order, as the operator:
+Postgres. Do the steps in this order, as the operator:
 
 1. Change the role's variable (`SDA_SERVER_PASSWORD`, `SDA_UBER_PASSWORD` or `SDA_LYFT_PASSWORD`) in `.env`, or in the environment.
 2. Set the new password in Postgres:
@@ -140,6 +138,8 @@ sda passwords
 ```
 
 3. Restart the company's agent service so it reads the new value: `agent-uber` or `agent-lyft` (both, after a change of `SDA_SERVER_PASSWORD`).
+
+`sda load` and `sda passwords` send each password to Postgres only as a SCRAM-SHA-256 hash, so it is never in the server log.
 
 Change `POSTGRES_PASSWORD` the same way, with `ALTER ROLE postgres PASSWORD` run by hand, then restart `db` and the services.
 
