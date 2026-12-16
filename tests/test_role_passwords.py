@@ -305,6 +305,56 @@ def test_passwords_command_rotates_only_the_changed_role(
         assert conn.execute("SELECT 1").fetchone() == (1,)
 
 
+def test_passwords_command_logs_only_a_scram_hash(
+    cluster: Cluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_env(monkeypatch)
+    new = "lo" + "gged-pw-8"
+    for var in ("SDA_SERVER_PASSWORD", "SDA_LYFT_PASSWORD"):
+        monkeypatch.delenv(var)
+    monkeypatch.setenv("SDA_UBER_PASSWORD", new)
+    log = cluster.server.data / "log"
+    with psycopg.connect(cluster.dsn, password=SUPER, autocommit=True) as admin:
+        admin.execute("ALTER ROLE postgres SET log_statement = 'all'")
+    try:
+        start = log.stat().st_size
+        assert cli.main(["passwords", "--dsn", cluster.dsn]) == 0
+        with log.open("rb") as f:
+            f.seek(start)
+            written = f.read().decode(errors="replace")
+        assert "ALTER ROLE" in written
+        assert "SCRAM-SHA-256$" in written
+        assert new not in written
+        with cluster.connect("sda_uber", new) as conn:
+            assert conn.execute("SELECT 1").fetchone() == (1,)
+    finally:
+        with psycopg.connect(cluster.dsn, password=SUPER, autocommit=True) as admin:
+            admin.execute("ALTER ROLE postgres RESET log_statement")
+        monkeypatch.setenv("SDA_UBER_PASSWORD", PASSWORDS["sda_uber"])
+        assert cli.main(["passwords", "--dsn", cluster.dsn]) == 0
+    with cluster.connect("sda_uber", PASSWORDS["sda_uber"]) as conn:
+        assert conn.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_set_passwords_stores_scram_whatever_the_server_encryption(cluster: Cluster) -> None:
+    env = {var: PASSWORDS[role] for role, var in security.PASSWORD_VARS.items()}
+    with psycopg.connect(cluster.dsn, password=SUPER, autocommit=True) as admin:
+        admin.execute("SET password_encryption = 'md5'")
+        assert security.set_passwords(admin, env) == list(security.PASSWORD_VARS)
+        stored = []
+        for role in PASSWORDS:
+            row = admin.execute(
+                "SELECT rolpassword FROM pg_authid WHERE rolname = %s", (role,)
+            ).fetchone()
+            assert row is not None
+            stored.append(row[0])
+    assert len(stored) == 3
+    assert all(s.startswith("SCRAM-SHA-256$") for s in stored)
+    for role, password in PASSWORDS.items():
+        with cluster.connect(role, password) as conn:
+            assert conn.execute("SELECT current_user").fetchone() == (role,)
+
+
 def test_stop_and_start_keep_passwords(cluster: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
     _set_env(monkeypatch)
     try:

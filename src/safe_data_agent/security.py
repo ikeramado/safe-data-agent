@@ -82,8 +82,12 @@ def set_passwords(conn: psycopg.Connection, env: Mapping[str, str] = os.environ)
         password = _password(role, env)
         if password is None:
             continue
+        # Hash on the client: the server log and the stored value never hold the password.
+        hashed = conn.pgconn.encrypt_password(password.encode(), role.encode(), b"scram-sha-256")
         conn.execute(
-            sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(role), sql.Literal(password))
+            sql.SQL("ALTER ROLE {} PASSWORD {}").format(
+                sql.Identifier(role), sql.Literal(hashed.decode("ascii"))
+            )
         )
         done.append(role)
     return done

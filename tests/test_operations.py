@@ -179,6 +179,10 @@ def test_rotation_orders_the_steps() -> None:
     assert one < two < unset
 
 
+def test_rotation_says_passwords_go_to_postgres_as_scram_hashes() -> None:
+    assert "SCRAM-SHA-256" in section("Rotate passwords and keys")
+
+
 def test_ci_section_names_the_jobs_secret_required_and_fork() -> None:
     body = section("CI and branch protection")
     for word in ("`tests`", "`gate`", "`compose`", "ANTHROPIC_API_KEY", "required", "fork"):
