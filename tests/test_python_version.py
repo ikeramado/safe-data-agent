@@ -11,8 +11,8 @@ PIN = ROOT / ".python-version"
 def _dockerfile_version() -> str:
     for line in (ROOT / "Dockerfile").read_text().splitlines():
         if line.startswith("FROM "):
-            match = re.match(r"FROM python:(\d+\.\d+)-slim", line)
-            assert match, f"first FROM line is not python:<x>.<y>-slim: {line}"
+            match = re.match(r"FROM \S+/python:(\d+\.\d+)-slim(@|$)", line)
+            assert match, f"first FROM line is not <registry>/python:<x>.<y>-slim: {line}"
             return match.group(1)
     raise AssertionError("no FROM line in Dockerfile")
 

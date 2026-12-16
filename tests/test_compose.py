@@ -44,7 +44,10 @@ def _password_vars(service: dict) -> set[str]:
 def test_the_compose_file_has_four_services_and_no_baseline():
     services = _compose()["services"]
     assert set(services) == {"db", "setup", "agent-uber", "agent-lyft"}
-    assert services["db"]["image"] == "postgres:17"
+    assert services["db"]["image"] == (
+        "public.ecr.aws/docker/library/postgres:17"
+        "@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49"
+    )
     assert "pg_isready" in json.dumps(services["db"]["healthcheck"]["test"])
     assert services["setup"]["depends_on"]["db"]["condition"] == "service_healthy"
     assert services["setup"]["restart"] == "no"
@@ -129,6 +132,23 @@ def test_the_dockerfile():
     envs = [line for line in lines if line.startswith("ENV ")]
     assert envs
     assert not any("PASSWORD" in line.upper() for line in envs)
+
+
+def test_every_pulled_image_is_off_docker_hub_and_pinned_by_digest():
+    services = _compose()["services"]
+    compose_images = [s["image"] for s in services.values() if "image" in s and "build" not in s]
+    assert len(compose_images) >= 1
+    froms = [
+        line.split()[1]
+        for line in (ROOT / "Dockerfile").read_text().splitlines()
+        if line.startswith("FROM ")
+    ]
+    assert len(froms) >= 1
+    for image in compose_images + froms:
+        if image == "sda:local":
+            continue
+        assert image.startswith(("public.ecr.aws/", "ghcr.io/")), image
+        assert re.search(r"@sha256:[0-9a-f]{64}$", image), image
 
 
 def test_the_compose_job_in_the_workflow():
