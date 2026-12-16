@@ -151,8 +151,11 @@ def test_the_compose_job_in_the_workflow():
 def _reply(done: subprocess.CompletedProcess[str], id: int) -> dict:
     for line in done.stdout.splitlines():
         if line.startswith("{"):
-            reply = json.loads(line)
-            if reply.get("id") == id:
+            try:
+                reply = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(reply, dict) and reply.get("id") == id:
                 return reply
     raise AssertionError(f"no reply with id {id}: exit {done.returncode}, stderr: {done.stderr}")
 
@@ -181,9 +184,12 @@ def test_piped_compose_runs_take_no_tty():
         keyed = [k.value for k in node.keywords if k.arg == "args"]
         command = node.args[0] if node.args else (keyed[0] if keyed else None)
         assert isinstance(command, ast.List), "a piped subprocess.run needs a visible list"
-        words = [e.value for e in command.elts if isinstance(e, ast.Constant)]
-        if words[:3] != ["docker", "compose", "run"]:
+        head = command.elts[:3]
+        if not all(isinstance(e, ast.Constant) for e in head):
             continue
+        if [e.value for e in head if isinstance(e, ast.Constant)] != ["docker", "compose", "run"]:
+            continue
+        words = [e.value for e in command.elts if isinstance(e, ast.Constant)]
         found += 1
         assert "-T" in words
         assert "-i" not in words
