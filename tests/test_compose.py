@@ -3,6 +3,7 @@
 The live test runs only against a stack that CI (or a person) brought up.
 """
 
+import ast
 import json
 import os
 import re
@@ -147,6 +148,59 @@ def test_the_compose_job_in_the_workflow():
     assert checkout["with"]["fetch-depth"] == 0
 
 
+def _reply(done: subprocess.CompletedProcess[str], id: int) -> dict:
+    for line in done.stdout.splitlines():
+        if line.startswith("{"):
+            try:
+                reply = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(reply, dict) and reply.get("id") == id:
+                return reply
+    raise AssertionError(f"no reply with id {id}: exit {done.returncode}, stderr: {done.stderr}")
+
+
+def test_reply_returns_the_reply_or_says_why_not():
+    tty = "the input device is not a TTY"
+    failed = subprocess.CompletedProcess([], returncode=1, stdout="", stderr=tty)
+    with pytest.raises(AssertionError) as caught:
+        _reply(failed, 2)
+    assert "1" in str(caught.value)
+    assert tty in str(caught.value)
+    line = json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": []}})
+    other = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}})
+    ok = subprocess.CompletedProcess([], returncode=0, stdout=other + "\n" + line + "\n", stderr="")
+    assert _reply(ok, 2) == {"jsonrpc": "2.0", "id": 2, "result": {"tools": []}}
+
+
+def test_piped_compose_runs_take_no_tty():
+    tree = ast.parse(Path(__file__).read_text())
+    found = 0
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run"):
+            continue
+        if not any(k.arg == "input" for k in node.keywords):
+            continue
+        keyed = [k.value for k in node.keywords if k.arg == "args"]
+        command = node.args[0] if node.args else (keyed[0] if keyed else None)
+        assert isinstance(command, ast.List), "a piped subprocess.run needs a visible list"
+        head = command.elts[:3]
+        assert len(head) == 3 and all(
+            isinstance(e, ast.Constant) for e in head
+        ), f"a piped subprocess.run has an unexpected shape: {ast.unparse(command)}"
+        if [e.value for e in head if isinstance(e, ast.Constant)] != ["docker", "compose", "run"]:
+            continue
+        words = [e.value for e in command.elts if isinstance(e, ast.Constant)]
+        found += 1
+        assert "-T" in words
+        for w in words:
+            assert isinstance(w, str)
+            assert w != "--interactive", w
+            short = w.startswith("-") and not w.startswith("--")
+            assert not (short and w != "-T" and ("i" in w or "t" in w)), w
+    assert found >= 1
+
+
 LIVE = os.environ.get("SDA_COMPOSE_LIVE") == "1"
 
 
@@ -191,13 +245,12 @@ def test_the_live_stack():
         ]
     )
     done = subprocess.run(
-        ["docker", "compose", "run", "--rm", "-i", "agent-uber"],
+        ["docker", "compose", "run", "--rm", "-T", "agent-uber"],
         cwd=ROOT,
         input=stdin + "\n",
         capture_output=True,
         text=True,
         timeout=300,
     )
-    replies = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
-    tools = next(r for r in replies if r.get("id") == 2)["result"]["tools"]
+    tools = _reply(done, 2)["result"]["tools"]
     assert {t["name"] for t in tools} == {"list_metrics", "query_metric", "run_sql", "readiness"}

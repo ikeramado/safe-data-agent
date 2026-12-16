@@ -2,7 +2,11 @@
 
 import asyncio
 import json
+import os
 import subprocess
+import sys
+import tempfile
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -148,6 +152,129 @@ def test_safe_server_reads_as_the_company_with_passwords(
     out = _call_sql(blind, "SELECT count(*) FROM tlc.trips")
     assert out.get("status") != "ok"
     assert "rows" not in out
+
+
+def test_serve_hands_make_server_the_right_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    class Stub:
+        def run(self, transport: str) -> None:
+            return None
+
+    def fake(mode: str, company: str, dsn: str, warehouse: str = "postgres") -> Stub:
+        seen.append(dsn)
+        return Stub()
+
+    monkeypatch.setattr(cli, "make_server", fake)
+    dsn = "postgresql://postgres@127.0.0.1:5432/postgres"
+    monkeypatch.setenv("SDA_DSN", dsn)
+    monkeypatch.setenv("SDA_SERVER_PASSWORD", PASSWORDS["sda_server"])
+    base = ["serve", "--company", "uber"]
+    for mode, warehouse in (("safe", "postgres"), ("safe", "snowflake"), ("baseline", "postgres")):
+        assert cli.main([*base, "--mode", mode, "--warehouse", warehouse]) == 0
+    assert len(seen) == 3
+    expected = security.server_dsn(dsn)
+    assert "sda_server" in expected
+    assert PASSWORDS["sda_server"] in expected
+    assert seen == [expected, expected, dsn]
+
+
+SERVE_SECONDS = 120  # the limit on one `sda serve` subprocess; it is killed after this
+
+
+def _serve(cluster: Cluster, env_extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k not in ("PGPASSWORD", "PGPASSFILE")}
+    env["SDA_DSN"] = f"postgresql://sda_server@127.0.0.1:{cluster.server.port}/postgres"
+    env["SDA_UBER_PASSWORD"] = PASSWORDS["sda_uber"]
+    env.pop("SDA_SERVER_PASSWORD", None)
+    env.update(env_extra)
+    init = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"},
+        },
+    }
+    messages = [
+        init,
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "run_sql",
+                "arguments": {"sql": "SELECT DISTINCT hvfhs_license_num FROM tlc.trips"},
+            },
+        },
+    ]
+    code = "import sys; from safe_data_agent.cli import main; sys.exit(main(sys.argv[1:]))"
+    errfile = tempfile.TemporaryFile(mode="w+")  # a file, so a chatty stderr never blocks
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, "serve", "--mode", "safe", "--company", "uber"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=errfile,
+        text=True,
+        env=env,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    # A server that sees end of input cancels a call still running, so stdin
+    # stays open until the last reply is in (or the server is gone); then it closes.
+    timer = threading.Timer(SERVE_SECONDS, proc.kill)
+    timer.start()
+    lines: list[str] = []
+    try:
+        try:
+            proc.stdin.write("\n".join(json.dumps(m) for m in messages) + "\n")
+            proc.stdin.flush()
+        except BrokenPipeError:
+            pass
+        for line in proc.stdout:
+            lines.append(line)
+            if line.startswith("{") and json.loads(line).get("id") == 3:
+                break
+        rest, _ = proc.communicate()  # closes stdin, then waits for the exit
+        errfile.seek(0)
+        err = errfile.read()
+    finally:
+        timer.cancel()
+        proc.kill()
+        errfile.close()
+    return subprocess.CompletedProcess(proc.args, proc.returncode, "".join(lines) + rest, err)
+
+
+def _replies(done: subprocess.CompletedProcess[str]) -> dict[int, Any]:
+    found = [json.loads(x) for x in done.stdout.splitlines() if x.startswith("{")]
+    return {r["id"]: r for r in found if "id" in r}
+
+
+def test_serve_subprocess_logs_in_with_the_server_password(cluster: Cluster) -> None:
+    done = _serve(cluster, {"SDA_SERVER_PASSWORD": PASSWORDS["sda_server"]})
+    assert done.returncode == 0, done.stderr
+    replies = _replies(done)
+    assert 2 in replies and 3 in replies, done.stdout[-1500:] + done.stderr
+    assert "result" in replies[2], f"{replies[2]} {done.stderr}"
+    names = [t["name"] for t in replies[2]["result"]["tools"]]
+    assert sorted(names) == sorted(["list_metrics", "query_metric", "run_sql", "readiness"]), (
+        done.stderr
+    )
+    assert replies[3].get("result", {}).get("content"), f"{replies[3]} {done.stderr}"
+    out = json.loads(replies[3]["result"]["content"][0]["text"])
+    assert out["rows"] == [["HV0003"]], done.stderr
+
+
+def test_serve_subprocess_without_the_server_password_fails_quietly(cluster: Cluster) -> None:
+    done = _serve(cluster, {})
+    assert done.returncode != 0
+    assert "connection failed" in done.stderr
+    for password in (SUPER, *PASSWORDS.values()):
+        assert password not in done.stderr
+        assert password not in done.stdout
 
 
 def test_passwords_command_rotates_only_the_changed_role(
