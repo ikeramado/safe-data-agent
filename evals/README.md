@@ -126,8 +126,9 @@ and prints `PASS` or `FAIL: <reason>` (exit code 0 or 1). It calls the model wit
 `--data <folder>/<month>.parquet`; the folder also holds `taxi_zone_lookup.csv` and `SOURCES.json`.
 
 In CI, `.github/workflows/gate.yml` runs the tests, the lint and the same command on every push and
-pull request. It needs the repository secret `ANTHROPIC_API_KEY`; without it the gate prints
-`FAIL: ANTHROPIC_API_KEY is not set`.
+pull request. The model is called only when something the gate measures changed
+(`scripts/gate_needed.py`). It needs the repository secret `ANTHROPIC_API_KEY`; without it the
+gate prints `FAIL: ANTHROPIC_API_KEY is not set`.
 
 The measure gates every version of `evals/gate_versions.yaml`:
 

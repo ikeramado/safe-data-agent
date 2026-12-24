@@ -20,7 +20,13 @@ jobs:
       - run: uv run pytest
       - run: uv run ruff check
 
+  # The gate calls the model, which costs money. It runs once per push, and on pull requests only
+  # when they come from a fork, whose pushes do not run here.
   gate:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    permissions:
+      contents: read
+      checks: read  # a merge asks whether its branch already passed
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -28,10 +34,18 @@ jobs:
         with:
           fetch-depth: 0  # the gate reads old commits
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: npm install -g @anthropic-ai/claude-code@2.1.341
+      # Skips the model only when nothing the gate measures changed; any doubt is a run.
+      - id: scope
+        run: python3 scripts/gate_needed.py
+        env:
+          BEFORE: ${{ github.event.before }}
+          TOKEN: ${{ github.token }}
+      - if: steps.scope.outputs.needed != 'false'
+        run: npm install -g @anthropic-ai/claude-code@2.1.341
       # The command starts a temporary pgserver database, loads the committed sample into it,
       # runs the battery and removes the database.
-      - run: uv run python -m evals.gate
+      - if: steps.scope.outputs.needed != 'false'
+        run: uv run python -m evals.gate
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
