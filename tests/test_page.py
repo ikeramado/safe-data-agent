@@ -135,7 +135,10 @@ def test_files_and_privacy():
     for f in re.findall(r'(?:src|href)="([^"#]+)"|url\("([^"]+)"\)', raw):
         f = f[0] or f[1]
         if f.startswith("http"):
-            assert f == "https://github.com/ikeramado/safe-data-agent"
+            assert f in (
+                "https://github.com/ikeramado/safe-data-agent",
+                "https://www.upwork.com/freelancers/~018a26d02cfcd93639",
+            )
         else:
             assert (SITE / f).is_file(), f
     assert all((SITE / "licenses" / f).is_file() for f in ("Archivo-OFL.txt", "three-LICENSE.txt"))
