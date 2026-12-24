@@ -15,6 +15,7 @@ from tests.test_numbers import table_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text()
+SERVICES_DOC = (ROOT / "docs" / "services.md").read_text()
 RESULTS = ROOT / "evals" / "results" / "2026-12-02" / "results.json"
 
 
@@ -160,9 +161,13 @@ def test_readme_speed_numbers_match_the_measure() -> None:
 
 
 def _readme_part(title: str) -> str:
-    start = README.index(f"## {title}")
-    end = README.index("\n## ", start + 1)
-    return README[start:end]
+    return _part(README, title)
+
+
+def _part(text: str, title: str) -> str:
+    start = text.index(f"\n## {title}") + 1
+    end = text.find("\n## ", start)
+    return text[start:] if end < 0 else text[start:end]
 
 
 def test_readme_snowflake_numbers_match_the_runs() -> None:
@@ -317,30 +322,29 @@ SERVICES = {
 
 
 def _service(name: str) -> str:
-    part = _readme_part("Services")
+    part = _part(SERVICES_DOC, "Services")
     start = part.index(f"\n### {name}\n")
     end = part.find("\n### ", start + 1)
     return part[start:] if end < 0 else part[start:end]
 
 
-def test_readme_sells_four_services() -> None:
-    part = _readme_part("Services")
+def test_the_services_document_sells_four_services() -> None:
+    part = _part(SERVICES_DOC, "Services")
     assert re.findall(r"^### (.+)$", part, re.M) == list(SERVICES)
     assert "Fixed price, agreed after a short call." in part
     assert "5 business days" in part
     assert CONTACT in part
-    assert "$" not in README and "USD" not in README
-    assert "## Working together" not in README
+    for text in (README, SERVICES_DOC):
+        assert "$" not in text and "USD" not in text
 
 
-def test_readme_names_the_services_under_the_opening() -> None:
-    lines = README.splitlines()
-    (at,) = [i for i, line in enumerate(lines) if line.startswith("Short on time?")]
-    line = next(x for x in lines[at + 1 :] if x.strip())
-    assert line.startswith("Services:")
-    for name, anchor in SERVICES.items():
-        assert f"[{name}]({anchor})" in line, name
-    assert line.rstrip(".").endswith(f"]({CONTACT})")
+def test_readme_is_technical_and_points_to_the_page_and_the_services() -> None:
+    opening = README[: README.index("\n## ")]
+    assert "](https://ikeramado.github.io/safe-data-agent/)" in opening
+    assert "](docs/services.md)" in opening
+    for sold in ("**For you:**", "Service: [", "## Services", "Fixed price"):
+        assert sold not in README, sold
+    assert re.findall(r"^## (.+)$", README, re.M)[:2] == ["Architecture", "Run it yourself"]
 
 
 GATE_MODEL = "claude-sonnet-5-5"
@@ -479,8 +483,7 @@ def test_the_gate_check_fails_when_a_miss_or_the_clause_is_missing(tmp_path: Pat
 
 
 def test_no_placeholder_is_left_in_the_documents() -> None:
-    files = [ROOT / "README.md", ROOT / "docs" / "sample-audit.md"]
-    files += sorted((ROOT / "docs" / "sales").glob("*.md"))
+    files = [ROOT / "README.md", ROOT / "docs" / "services.md", ROOT / "docs" / "sample-audit.md"]
     assert len(files) > 2
     for path in files:
         assert "[number]" not in path.read_text(), path.name
@@ -497,28 +500,11 @@ def test_numbers_list_the_gate_figures_with_their_sources() -> None:
     }
 
 
-def test_readme_points_each_problem_to_its_service() -> None:
-    titles = re.findall(r"^## ([1-9]\. .+)$", README, re.M)
-    assert len(titles) == 9
-    anchors = {
-        "#" + re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-")
-        for h in re.findall(r"^### (.+)$", _readme_part("Services"), re.M)
-    }
-    assert anchors == set(SERVICES.values())
-    found = []
-    for title in titles:
-        lines = _readme_part(title).splitlines()
-        (line,) = [x for x in lines if x.startswith("**For you:**")]
-        last = re.search(r"\]\((#[a-z-]+)\)\.?$", line)
-        assert last and last.group(1) in anchors, title
-        found.append(re.findall(r"\]\((#[a-z-]+)\)", line))
-    assert len(found) == 9
-    layer = ["#safety-layer"]
-    assert found == [layer] * 6 + [
-        ["#audit"],
-        ["#release-gate", "#upkeep"],
-        ["#audit", "#safety-layer"],
-    ]
+def test_every_service_has_its_anchor() -> None:
+    names = re.findall(r"^### (.+)$", _part(SERVICES_DOC, "Services"), re.M)
+    assert {n: "#" + n.lower().replace(" ", "-") for n in names} == SERVICES
+    used = set(re.findall(r"services\.md(#[a-z-]+)", (ROOT / "docs/sample-audit.md").read_text()))
+    assert used and used <= set(SERVICES.values())
 
 
 def test_the_old_offer_figure_is_gone() -> None:
@@ -528,10 +514,8 @@ def test_the_old_offer_figure_is_gone() -> None:
     assert not re.search(r"\boffer\b", (ROOT / "docs" / "map" / "draw.py").read_text())
 
 
-def test_readme_names_the_other_pieces_without_links() -> None:
-    assert README.index("\n## Other pieces\n") < README.index("\n## License\n")
-    part = _readme_part("Other pieces")
-    assert README[README.index(part) + len(part) :].startswith("\n## License\n")
+def test_the_services_name_the_other_pieces_without_links() -> None:
+    part = _part(SERVICES_DOC, "Other pieces")
     for phrase in (
         "your coding agents need the same controls",
         "your agent runs on a model that is being retired",
@@ -547,12 +531,10 @@ def test_numbers_list_the_service_terms_as_offers() -> None:
     terms = {
         number
         for number, what in offers
-        if "sample audit" not in what and "project catalog" not in what
+        if "sample audit" not in what
     }
     audit = {number for number, what in offers if "sample audit" in what}
-    catalog = {number for number, what in offers if "project catalog" in what}
     assert terms == {"5", "4", "48"}
-    assert catalog == {"750", "1,500", "2,500", "5", "10", "4", "48", "450"}
     assert audit == {"3", "2"}
 
 
@@ -561,4 +543,13 @@ def test_readme_holds_no_emoji() -> None:
         "[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u20E3]"
     )
     assert emoji.search("ok \u2705") and emoji.search("\U0001F680")
-    assert emoji.findall(README) == []
+    assert emoji.findall(README + SERVICES_DOC) == []
+
+
+def test_no_public_text_holds_a_price() -> None:
+    names = ("README.md", "docs/index.html", "docs/services.md", "docs/sample-audit.md")
+    price = re.compile(r"\$ ?\d[\d,]*|\d[\d,]* ?(?:USD|dollars)|\| USD")
+    assert price.search("750 USD") and price.search("$1,500")
+    for name in (*names, "docs/numbers.md"):
+        assert not price.search((ROOT / name).read_text()), name
+    assert not (ROOT / "docs" / "sales").exists()

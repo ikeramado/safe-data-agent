@@ -7,11 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CHECKED = [
     "README.md",
+    "docs/services.md",
     "docs/sample-audit.md",
-    "docs/sales/project-catalog.md",
-    "docs/sales/profile.md",
-    "docs/sales/proposal.md",
-    "docs/sales/video.md",
 ]
 HEADER = "| Number | What it counts | Kind | Source |"
 KINDS = {"measured", "cited", "project", "offer"}

@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Builds docs/app.js, the moving part of the page: npm install, then npm run build",
+  "scripts": { "build": "esbuild page.js --bundle --minify --format=iife --target=es2022 --legal-comments=inline --outfile=../app.js" },
+  "dependencies": { "three": "0.180.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

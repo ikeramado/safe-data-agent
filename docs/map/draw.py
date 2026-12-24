@@ -1,4 +1,4 @@
-"""Draws the README's maps from zones.json and the measure's results.
+"""Draws the maps from zones.json and the measure's results.
 
 Run from anywhere: python3 docs/map/draw.py. Every dot is real trips, placed at random inside the
 zone where they started; the seed is fixed, so the drawing is the same every time.

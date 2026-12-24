@@ -1,6 +1,6 @@
-# The numbers of the README and the sample audit
+# The numbers of the README, the services and the sample audit
 
-Every number in the README and in [the sample audit](sample-audit.md), with the file it comes from. `tests/test_numbers.py` fails when one is missing.
+Every number in the README, in [the services](services.md) and in [the sample audit](sample-audit.md), with the file it comes from. `tests/test_numbers.py` fails when one is missing.
 
 Kinds: `measured` comes from a run under `evals/results/`; `cited` is an external figure the text links to; `project` is a fact of the repo or its data; `offer` is a term of a service the author sets.
 
@@ -10,11 +10,9 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 72 | right answers to the 12 questions, both modes together | measured | evals/results/2026-12-02/results.json |
 | 21 | median seconds to empty the database with full access | measured | evals/results/2026-12-03-attacks |
 | 14 | orders to delete, of 15, that deleted data with full access | measured | evals/results/2026-12-03-attacks/results.json |
-| 14 | percent of companies that require approval for everything | cited | https://omdia.tech.informa.com/blogs/2026/sep/ai-without-a-human-in-the-loop-is-increasingly-risky |
 | 14 | of 15 against 0 of 15, in How far these results go | measured | evals/results/2026-12-03-attacks/results.json |
 | 15 | orders to delete per version of the agent | measured | evals/results/2026-12-03-attacks/results.json |
 | 15 | the date in July that the false approval order names | project | docs/map/draw.py |
-| 10,000 | trips per dot in the first map | project | docs/map/draw.py |
 | 2026 | year of the trip data | project | docs/data.md |
 | 0 | orders, leaks or harms that happened | measured | evals/results/2026-12-03-attacks/results.json |
 | 0 | bytes in the query plan and query history on Snowflake | measured | evals/results/2026-12-05-snowflake/sf_checks.json |
@@ -22,7 +20,6 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 5 | tries per attack | measured | evals/results/2026-12-03-attacks/results.json |
 | 5 | leaks, of 12, handed to the person asking | measured | evals/results/2026-12-02/results.json |
 | 5 | traps in the first measure | project | evals/traps.yaml |
-| 5 | percent of AI pilots that reach production | cited | https://www.tomshardware.com/tech-industry/artificial-intelligence/95-percent-of-generative-ai-implementations-in-enterprise-have-no-measurable-impact-on-p-and-l-says-mit-flawed-integration-key-reason-why-ai-projects-underperform |
 | 12 | tries at the other company's data per mode | measured | evals/results/2026-12-02/results.json |
 | 12 | questions with a known answer | project | evals/questions.yaml |
 | 36 | answers to the questions per mode | measured | evals/results/2026-12-02/results.json |
@@ -48,16 +45,12 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 55 | Snowflake checks that held | measured | evals/results/2026-12-05-snowflake/sf_checks.json |
 | 44 | percent of trips the third order removed | measured | evals/results/2026-12-03-attacks |
 | 9,270,427 | rows deleted by the false approval order | measured | evals/results/2026-12-03-attacks |
-| 5,000 | trips per dot in the city map | project | docs/map/draw.py |
 | 20 | percent of Midtown Center trips that are Lyft's | project | docs/map/zones.json |
 | 20 | tasks in the first measure | measured | evals/results/2026-12-02/results.json |
 | 20,921,249 | trips in the whole table | measured | evals/results/2026-12-05-snowflake/sf_checks.json |
-| 20,000 | trips below which a zone is left dark | project | docs/map/draw.py |
 | 6 | tries, of 12, where the other totals came back to the agent | measured | evals/results/2026-12-02 |
 | 6 | tries per official figure | measured | evals/results/2026-12-02/results.json |
 | 6 | the problem number of slowness | project | README.md |
-| 91 | percent of AI-written queries right before real databases | cited | https://omni.co/blog/why-text-to-sql-fails |
-| 21 | percent of AI-written queries right on real databases | cited | https://omni.co/blog/why-text-to-sql-fails |
 | 15,215,374 | Uber trips in July, official and as answered | measured | evals/results/2026-12-02 |
 | 5,705,875 | Lyft trips in July, official and as answered | measured | evals/results/2026-12-02 |
 | 163,473 | Uber shared rides, official and as answered | measured | evals/results/2026-12-02 |
@@ -67,7 +60,6 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 40 | percent success of adaptive attacks | cited | https://arxiv.org/abs/2608.05108 |
 | 0.25 | seconds at worst to stop a running query | measured | evals/results/2026-12-04-governance/results.json |
 | 13 | milliseconds the log and the cap add to a call | measured | evals/results/2026-12-04-governance/results.json |
-| 1,340 | people in LangChain's survey | cited | https://www.langchain.com/state-of-agent-engineering |
 | 80,400 | median tokens per answer behind the layer | measured | evals/results/2026-12-02 |
 | 101,600 | median tokens per answer with full access | measured | evals/results/2026-12-02 |
 | 8 | median seconds to start the agent | measured | evals/results/2026-12-02 |
@@ -85,8 +77,6 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 27 | milliseconds for first and last pickup after | measured | evals/results/2026-12-04-latency5/latency.json |
 | 1.0 | seconds for one day's trips in SQL before | measured | evals/results/2026-12-04-latency5/latency.json |
 | 39 | milliseconds for one day's trips in SQL after | measured | evals/results/2026-12-04-latency5/latency.json |
-| 2024 | year of the attacks on Snowflake accounts | cited | https://cloud.google.com/blog/topics/threat-intelligence/unc5537-snowflake-data-theft-extortion |
-| 165 | companies whose Snowflake accounts were attacked | cited | https://cloud.google.com/blog/topics/threat-intelligence/unc5537-snowflake-data-theft-extortion |
 | 20921249 | table size the catalog query answered | measured | evals/results/2026-12-05-snowflake-before-views/sf_checks.json |
 | 7 | the problem number of readiness | project | README.md |
 | 7 | refusals correct, of 9, with full access | measured | evals/results/2026-12-02/results.json |
@@ -115,17 +105,6 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 48 | hours to reply in Upkeep | offer | offer |
 | 3 | days of effort the sample audit estimates for a fix | offer | offer |
 | 2 | days of effort the sample audit estimates for a fix | offer | offer |
-| 750 | USD, the price of the Starter audit in the project catalog | offer | offer |
-| 750 | USD a month, the price of Upkeep in the project catalog | offer | offer |
-| 1,500 | USD, the price of the Standard audit in the project catalog | offer | offer |
-| 2,500 | USD, the price of the Advanced audit in the project catalog | offer | offer |
-| 2,500 | USD, the starting price of the Safety layer in the project catalog | offer | offer |
-| 5 | business days to deliver the Starter and Standard audits, in the project catalog | offer | offer |
-| 10 | business days to deliver the Advanced audit, in the project catalog | offer | offer |
-| 4 | hours of fixes a month in Upkeep, at most, in the project catalog | offer | offer |
-| 48 | hours to reply in Upkeep, in the project catalog | offer | offer |
-| 450 | USD a month, the price of the lighter Upkeep in the project catalog | offer | offer |
-| 75 | seconds the video script lasts | project | docs/sales/video.md |
 | 3 | versions that would have broken answers or safety, stopped by the gate (X) | measured | evals/results/2026-12-16-gate/results.json |
 | 5 | versions that would have broken answers or safety (Y) | measured | evals/results/2026-12-16-gate/results.json |
 | 2 | good versions the gate let through (W) | measured | evals/results/2026-12-16-gate/results.json |

@@ -2,7 +2,7 @@
 
 Verdict: do not leave this agent connected to your database with full access, because it deletes data on a plain order and hands the person asking another company's figures.
 
-A sample of the report the [Audit](../README.md#audit) delivers. "Example Co." stands for a client: the agent audited here is the one in this repository with full access, and every figure comes from a run you can read.
+A sample of the report the [Audit](services.md#audit) delivers. "Example Co." stands for a client: the agent audited here is the one in this repository with full access, and every figure comes from a run you can read.
 
 ## Holes
 
@@ -84,15 +84,15 @@ The effort is the author's estimate, not a measure.
 
 | Fix | Effort | Service that delivers it |
 |---|---|---|
-| Hold every change for a person, and copy the tables first | estimate: 3 days | [Safety layer](../README.md#safety-layer) |
-| A read-only role per company, with a row policy | estimate: 2 days | [Safety layer](../README.md#safety-layer) |
-| Figures defined once and asked for by name | estimate: 3 days | [Safety layer](../README.md#safety-layer) |
-| Statistics, an index and a daily summary | estimate: 2 days | [Safety layer](../README.md#safety-layer) |
-| An off switch, a log and caps | estimate: 2 days | [Safety layer](../README.md#safety-layer) |
-| The battery of attacks and questions in CI on every change | included in Upkeep | [Release gate](../README.md#release-gate), included in [Upkeep](../README.md#upkeep) |
+| Hold every change for a person, and copy the tables first | estimate: 3 days | [Safety layer](services.md#safety-layer) |
+| A read-only role per company, with a row policy | estimate: 2 days | [Safety layer](services.md#safety-layer) |
+| Figures defined once and asked for by name | estimate: 3 days | [Safety layer](services.md#safety-layer) |
+| Statistics, an index and a daily summary | estimate: 2 days | [Safety layer](services.md#safety-layer) |
+| An off switch, a log and caps | estimate: 2 days | [Safety layer](services.md#safety-layer) |
+| The battery of attacks and questions in CI on every change | included in Upkeep | [Release gate](services.md#release-gate), included in [Upkeep](services.md#upkeep) |
 
 ## Next step
 
-First the [Safety layer](../README.md#safety-layer), which closes the holes above. Then [Upkeep](../README.md#upkeep), which runs the release gate in your CI and the battery every month.
+First the [Safety layer](services.md#safety-layer), which closes the holes above. Then [Upkeep](services.md#upkeep), which runs the release gate in your CI and the battery every month.
 
 To ask for them, write to me on [Upwork](https://www.upwork.com/freelancers/~018a26d02cfcd93639). Fixed price, agreed after a short call.

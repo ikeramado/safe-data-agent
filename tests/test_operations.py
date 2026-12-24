@@ -195,8 +195,8 @@ def test_baseline_sentence_once_and_no_baseline_command() -> None:
 
 
 def test_readme_run_it_yourself_links_the_guide() -> None:
-    start = README.index("<summary><b>Run it yourself</b></summary>")
-    block = README[start : README.index("</details>", start)]
+    start = README.index("## Run it yourself")
+    block = README[start : README.index("\n## ", start)]
     assert "](docs/operations.md)" in block
     link = re.search(r"\[([^\]]*)\]\(docs/operations\.md\)", block)
     assert link and not re.search(r"\d", link.group(1))
