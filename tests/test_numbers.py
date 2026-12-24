@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CHECKED = [
     "README.md",
+    "docs/measurements.md",
     "docs/services.md",
     "docs/sample-audit.md",
 ]
@@ -113,7 +114,7 @@ def test_no_row_lists_a_number_that_is_gone() -> None:
 
 
 def test_every_source_is_what_its_kind_says() -> None:
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "docs" / "measurements.md").read_text()
     results = (ROOT / "evals" / "results").resolve()
     for number, what, kind, source in _rows():
         row = (number, what, kind, source)

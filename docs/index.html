@@ -22,6 +22,7 @@ a { color: inherit; text-underline-offset: 0.15em; }
 .beat { padding: 2.5rem var(--edge); max-width: 48rem; }
 .beat p { margin-top: 1rem; }
 .beat .small { font-size: 1.08rem; line-height: 1.42; }
+.beat .by { margin: 0 0 0.9rem; font-size: 1.02rem; font-weight: 550; }
 .beat #order { font-size: clamp(1.45rem, 2.2vw, 2.2rem); line-height: 1.28; font-weight: 550; }
 .live #view { display: block; position: fixed; inset: 0; width: 100%; height: 100vh; height: 100lvh; }
 .live .road { height: 2400vh; height: 2400lvh; }
@@ -63,6 +64,7 @@ td { font-size: clamp(1.3rem, 2.4vw, 2.1rem); font-weight: 650; white-space: now
 @media (max-aspect-ratio: 1/1) {
   .live .beat { top: 5vh; transform: none; width: auto; right: var(--edge); font-size: 1.12rem; line-height: 1.38; }
   .beat p { margin-top: 0.7rem; } .beat .small { font-size: 1rem; }
+  .live header.beat { top: 2.4vh; } .beat .by { margin: 0 0 0.35rem; font-size: 1rem; line-height: 1.2; }
   .in { padding-block: 4rem; } .honest { padding-top: 0; }
   .shot, .honest, .work li { grid-template-columns: minmax(0, 1fr); } .shot { gap: 1.2rem; }
   pre { font-size: 0.82rem; padding: 1.1rem; }
@@ -78,7 +80,7 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches && document.createEl
 <canvas id="view" aria-hidden="true"></canvas>
 <main>
 <div class="road" id="road">
-<header class="beat on" data-at="0 0.9"><h1>Would you let an AI into your database?</h1>
+<header class="beat on" data-at="0 0.9"><p class="by">By Iker Amado, AI engineer</p><h1>Would you let an AI into your database?</h1>
 <p>I gave one a real database to find out. Each box is an hour of Uber and Lyft trips in New York, July 2026. There are 744, with 20,921,249 trips inside.</p>
 <p class="small">A taller box had more trips.</p></header>
 <section class="beat" data-at="1.3 1.88"><h2>Here they&rsquo;re trips. In your store, they&rsquo;re orders.</h2><p>What each person bought, and where to send it.</p></section>
@@ -163,6 +165,7 @@ restored 2000 rows</pre></div>
 <h2>Do you want an AI on your data?</h2>
 <p class="ask">Reply to my message on Upwork and tell me this. I&rsquo;ll tell you what I would check first, and if it&rsquo;s worth doing.</p>
 <ol><li>Which database you use</li><li>What you want to ask it</li><li>What it must never see or change</li></ol>
+<p class="ask">If you found this page some other way, write to me on <a href="https://www.upwork.com/freelancers/~018a26d02cfcd93639">my Upwork profile</a>.</p>
 <p class="foot">Iker Amado. The code, every run and the technical detail are in the <a href="https://github.com/ikeramado/safe-data-agent">project&rsquo;s repository</a>. Trip records: New York City Taxi and Limousine Commission, which does not vouch for their accuracy. Uber and Lyft have no part in this work. The orders, salaries, clients and patients on the boxes are invented.</p>
 </div></footer>
 </body>
