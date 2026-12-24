@@ -1,4 +1,4 @@
-"""The sample audit report: its holes, their proofs, its structure and the README's link."""
+"""The sample audit report: its holes, their proofs, its structure and the services' link."""
 
 import json
 import re
@@ -209,6 +209,6 @@ def test_the_report_has_its_structure() -> None:
     assert "$" not in next_step and "USD" not in next_step
 
 
-def test_the_readme_audit_service_links_the_sample() -> None:
-    audit = _section((ROOT / "README.md").read_text(), "### Audit")
-    assert "](docs/sample-audit.md)" in audit
+def test_the_audit_service_links_the_sample() -> None:
+    audit = _section((ROOT / "docs/services.md").read_text(), "### Audit")
+    assert "](sample-audit.md)" in audit
