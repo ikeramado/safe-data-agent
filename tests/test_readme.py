@@ -338,13 +338,27 @@ def test_the_services_document_sells_four_services() -> None:
         assert "$" not in text and "USD" not in text
 
 
-def test_readme_is_technical_and_points_to_the_page_and_the_services() -> None:
+def test_readme_tells_the_story_first_and_the_technical_part_after() -> None:
     opening = README[: README.index("\n## ")]
     assert "](https://ikeramado.github.io/safe-data-agent/)" in opening
-    assert "](docs/services.md)" in opening
+    assert "](docs/services.md)" in README
     for sold in ("**For you:**", "Service: [", "## Services", "Fixed price"):
         assert sold not in README, sold
-    assert re.findall(r"^## (.+)$", README, re.M)[:2] == ["Architecture", "Run it yourself"]
+    assert re.findall(r"^## (.+)$", README, re.M)[:8] == [
+        "The problem",
+        "How it is solved",
+        "Where else this fits",
+        "What was measured, and what was not",
+        "How it is built",
+        "Architecture",
+        "Run it yourself",
+        "The problems at a glance",
+    ]
+    story = README[: README.index("\n## Architecture")]
+    for figure in ("20,921,249", "14 of 15", "0 of 15", "5 of 12", "0 of 12", "36 of 36"):
+        assert figure in story, figure
+    for image in re.findall(r"!\[[^\]]+\]\(([^)]+)\)", README):
+        assert (ROOT / image).is_file(), image
 
 
 GATE_MODEL = "claude-sonnet-5-5"

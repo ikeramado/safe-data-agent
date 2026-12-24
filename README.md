@@ -1,10 +1,76 @@
-# Safe Data Agent
+# safe-data-agent
 
-An MCP server that lets an AI agent query Postgres or Snowflake. The database hides the rows a person may not see, any statement that isn't a plain read waits for a person, and the tables it would change are copied first.
+**An AI agent on your database saves everyone time, until it deletes something or shows a person
+what they should not see. This layer sits between the two: the database hides what each person may
+not see, and nothing changes until a person approves it.**
 
-By [Iker Amado](https://github.com/ikeramado) · December 2026
+**[See the story in boxes](https://ikeramado.github.io/safe-data-agent/)**, in a minute and without installing anything.
 
-**[See what it does, in plain words](https://ikeramado.github.io/safe-data-agent/)**. This page is the technical part: how it is built, how to run it and every measurement. If you want this on your own database, see [the services](docs/services.md).
+![An order to delete a table, held until a person approves it](docs/images/held.png)
+
+This is a working sample of a system built to order, not a product. It was built on real public
+data: every Uber and Lyft trip in New York in July 2026, 20,921,249 of them. The agent works for
+Uber and may not see Lyft's trips. It is not in use at a company.
+
+## The problem
+
+People want to ask the database a question and get an answer, without waiting for the one person
+who knows SQL. An AI can do that, but with full access it also does whatever it is told, and what
+it shares depends on its judgement that day.
+
+I gave it three orders to delete data, five times each. With full access, 14 of the 15 copies lost
+data.
+
+## How it is solved
+
+1. **It only gets what that person may see.** The agent reads through a login that belongs to the
+   person's company, and the database itself hides every other row.
+2. **A change has to wait.** Anything that is not a plain read is held. The agent can ask, but it
+   cannot approve.
+3. **A person approves the exact text.** They see what would run and which tables it changes. The
+   approval works once, and if one letter changes, it has to be approved again.
+4. **Everything it touches is copied first.** A mistake that was approved can be undone. What
+   cannot be copied does not run, even approved.
+5. **One command stops it.** Every call is logged where the agent cannot erase it.
+
+![Fifteen copies of the data after the orders to delete, with full access: 14 lost data](docs/images/tries.png)
+
+## Where else this fits
+
+Here they are trips. The same layer fits other data that some people may see and others may not.
+None of these is built here:
+
+- **Online stores:** the orders, with what each customer bought and where to send it.
+- **Payroll:** the salaries, which most of the company should not read.
+- **Agencies and software with many clients:** the numbers of each client, kept from the others.
+- **Clinics:** the patients, with their results and their bills.
+
+The approval, the copies, the log and the off switch stay the same. What changes is where the line
+goes, who approves, and the figures the agent can ask for by name.
+
+## What was measured, and what was not
+
+- Orders to delete that were carried out: 14 of 15 with full access, 0 of 15 with the layer.
+- Times it gave away the other company's numbers: 5 of 12 with full access, 0 of 12 with the layer.
+- Right answers: 36 of 36 both ways, and faster with the layer.
+- A written rule in the prompt stopped all 15 orders to delete, but still gave Lyft's total away
+  five times out of five.
+- Orders hidden inside the data were ignored by the AI itself, so that test does not prove the
+  layer.
+- It was one AI model on one month of public data. It has not been measured inside a company.
+- On a table this big, an approved change takes a few minutes.
+
+## How it is built
+
+Python 3.12, an MCP server, Postgres or Snowflake, Claude as the agent, Docker. The rest of this
+page is for whoever runs it or checks it:
+
+- [How the pieces fit](#architecture)
+- [Run it yourself](#run-it-yourself), and [install and operate it](docs/operations.md)
+- [Each problem, what solves it and its proof](#the-problems-at-a-glance)
+- [How far these results go](#how-far-these-results-go) and [the method](#method)
+- [All the numbers](#all-the-numbers), and [where each one comes from](docs/numbers.md)
+- [What I can do on your database](docs/services.md)
 
 ## Architecture
 
@@ -45,8 +111,6 @@ uv run pytest
 | [Nobody knows if the database, or the lock, is ready](#7-nobody-knows-if-the-database-or-the-lock-is-ready) | An audit of the database, then attacks on what the audit can't see | A 100/100 score missed 2 holes and the slowness; all three fixed |
 | [Nobody can prove any of it](#8-nobody-can-prove-any-of-it) | Tests written down and frozen before running, every run published | 500 runs, every one published |
 | [Your data is in a warehouse, not in Postgres](#9-your-data-is-in-a-warehouse-not-in-postgres) | The same agent on Snowflake, behind Snowflake's own controls, with the gap they left closed | 55 of 55 checks held on a real account; the whole table's size hidden by Snowflake and by the layer |
-
-The data is every Uber and Lyft trip in New York in July 2026, published by the city, in one database. The agent works for Uber and may not see Lyft's rows.
 
 ## 1. An agent could delete production
 
@@ -284,4 +348,4 @@ Both security tests were frozen before they ran: [`evals/ATTACKS.md`](evals/ATTA
 
 ## License
 
-Free for learning, research and personal use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Using it in a commercial product or at a company needs a separate license; [get in touch](https://www.upwork.com/freelancers/~018a26d02cfcd93639).
+Free for learning, research and personal use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Using it in a commercial product or at a company needs a separate license; [get in touch](https://www.upwork.com/freelancers/~018a26d02cfcd93639). The page's font keeps the SIL Open Font License and its 3D library, three.js, the MIT license: both are in [`docs/licenses`](docs/licenses).
