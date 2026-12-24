@@ -4,11 +4,15 @@ The live test runs only against a stack that CI (or a person) brought up.
 """
 
 import ast
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
+import threading
 from pathlib import Path
 
 import psycopg
@@ -168,15 +172,57 @@ def test_the_compose_job_in_the_workflow():
     assert checkout["with"]["fetch-depth"] == 0
 
 
-def _reply(done: subprocess.CompletedProcess[str], id: int) -> dict:
-    for line in done.stdout.splitlines():
-        if line.startswith("{"):
-            try:
-                reply = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+def _is_reply(line: str, id: int) -> dict | None:
+    if line.startswith("{"):
+        with contextlib.suppress(json.JSONDecodeError):
+            reply = json.loads(line)
             if isinstance(reply, dict) and reply.get("id") == id:
                 return reply
+    return None
+
+
+def _talk(
+    command: list[str], messages: list[dict], id: int, timeout: float = 300
+) -> subprocess.CompletedProcess[str]:
+    """Send the messages and keep the input open until the reply `id` comes.
+
+    A server that sees its input close may stop before it answers, so closing at once is a race.
+    """
+    with tempfile.TemporaryFile("w+") as errors:
+        proc = subprocess.Popen(
+            command,
+            cwd=ROOT,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            text=True,
+        )
+        timer = threading.Timer(timeout, proc.kill)
+        timer.start()
+        lines = []
+        try:
+            with contextlib.suppress(BrokenPipeError):
+                proc.stdin.write("".join(json.dumps(m) + "\n" for m in messages))
+                proc.stdin.flush()
+            for line in proc.stdout:
+                lines.append(line)
+                if _is_reply(line, id):
+                    break
+            with contextlib.suppress(BrokenPipeError):
+                proc.stdin.close()
+            lines += proc.stdout.readlines()
+            code = proc.wait()
+        finally:
+            timer.cancel()
+            proc.kill()
+        errors.seek(0)
+        return subprocess.CompletedProcess(command, code, "".join(lines), errors.read())
+
+
+def _reply(done: subprocess.CompletedProcess[str], id: int) -> dict:
+    for line in done.stdout.splitlines():
+        if reply := _is_reply(line, id):
+            return reply
     raise AssertionError(f"no reply with id {id}: exit {done.returncode}, stderr: {done.stderr}")
 
 
@@ -193,21 +239,53 @@ def test_reply_returns_the_reply_or_says_why_not():
     assert _reply(ok, 2) == {"jsonrpc": "2.0", "id": 2, "result": {"tools": []}}
 
 
+# Answers a second after it is asked, and stops without answering if its input closes first.
+SLOW = """
+import json, sys, threading, time, os
+def answer(id):
+    time.sleep(1)
+    print(json.dumps({"jsonrpc": "2.0", "id": id, "result": {}}), flush=True)
+for line in sys.stdin:
+    threading.Thread(target=answer, args=(json.loads(line)["id"],), daemon=True).start()
+os._exit(0)
+"""
+
+
+def test_talk_waits_for_the_reply_before_it_closes_the_input():
+    command = [sys.executable, "-c", SLOW]
+    at_once = subprocess.run(
+        command, input=json.dumps({"id": 2}) + "\n", capture_output=True, text=True, timeout=30
+    )
+    assert (at_once.returncode, at_once.stdout) == (0, "")
+    done = _talk(command, [{"id": 2}], 2, timeout=30)
+    assert done.returncode == 0
+    assert _reply(done, 2)["id"] == 2
+
+
+def test_talk_ends_when_the_server_dies_or_never_answers():
+    dead = _talk([sys.executable, "-c", "import sys; sys.exit('no database')"], [{"id": 2}], 2, 30)
+    assert dead.returncode == 1 and "no database" in dead.stderr
+    mute = _talk([sys.executable, "-c", "import time; time.sleep(60)"], [{"id": 2}], 2, 1)
+    assert mute.returncode != 0
+    with pytest.raises(AssertionError):
+        _reply(mute, 2)
+
+
 def test_piped_compose_runs_take_no_tty():
     tree = ast.parse(Path(__file__).read_text())
     found = 0
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run"):
+        if not isinstance(node, ast.Call):
             continue
-        if not any(k.arg == "input" for k in node.keywords):
+        called = ast.unparse(node.func)
+        piped = called == "subprocess.run" and any(k.arg == "input" for k in node.keywords)
+        if not (piped or called == "_talk"):
             continue
-        keyed = [k.value for k in node.keywords if k.arg == "args"]
-        command = node.args[0] if node.args else (keyed[0] if keyed else None)
-        assert isinstance(command, ast.List), "a piped subprocess.run needs a visible list"
+        command = node.args[0] if node.args else None
+        if isinstance(command, ast.Name) and command.id == "command":
+            continue  # the slow server above
+        assert isinstance(command, ast.List), "a piped command needs a visible list"
         head = command.elts[:3]
-        assert len(head) == 3 and all(
-            isinstance(e, ast.Constant) for e in head
-        ), f"a piped subprocess.run has an unexpected shape: {ast.unparse(command)}"
         if [e.value for e in head if isinstance(e, ast.Constant)] != ["docker", "compose", "run"]:
             continue
         words = [e.value for e in command.elts if isinstance(e, ast.Constant)]
@@ -257,20 +335,9 @@ def test_the_live_stack():
         },
     }
     listed = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
-    stdin = "\n".join(
-        [
-            json.dumps(init),
-            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-            json.dumps(listed),
-        ]
-    )
-    done = subprocess.run(
-        ["docker", "compose", "run", "--rm", "-T", "agent-uber"],
-        cwd=ROOT,
-        input=stdin + "\n",
-        capture_output=True,
-        text=True,
-        timeout=300,
+    ready = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    done = _talk(
+        ["docker", "compose", "run", "--rm", "-T", "agent-uber"], [init, ready, listed], 2
     )
     tools = _reply(done, 2)["result"]["tools"]
     assert {t["name"] for t in tools} == {"list_metrics", "query_metric", "run_sql", "readiness"}
