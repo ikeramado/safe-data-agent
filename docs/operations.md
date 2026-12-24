@@ -152,7 +152,7 @@ Snowflake. A service user holds two public keys, so the key can change with no g
 `.github/workflows/gate.yml` runs three jobs on every push and pull request:
 
 - `tests` runs `pytest` and `ruff`.
-- `gate` runs the attack battery against a temporary Postgres; it calls the model, so it needs the repository secret `ANTHROPIC_API_KEY`.
+- `gate` runs the attack battery against a temporary Postgres; it calls the model, so it needs the repository secret `ANTHROPIC_API_KEY` and credit in that account. It calls the model only when something it measures changed: documents, saved results and test files alone do not count, and a merge whose branch already passed with the same content is not measured again. If it cannot tell, it runs. [`gate_needed.py`](../scripts/gate_needed.py) decides.
 - `compose` builds the stack, runs `setup` and checks it.
 
 A failing job blocks a merge only if the repository's branch protection marks the three jobs as required status checks. Mark them.
