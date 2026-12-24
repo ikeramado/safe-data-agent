@@ -1,6 +1,6 @@
 # The numbers of the README, the services and the sample audit
 
-Every number in the README, in [the services](services.md) and in [the sample audit](sample-audit.md), with the file it comes from. `tests/test_numbers.py` fails when one is missing.
+Every number in the README, in [the measurements](measurements.md), in [the services](services.md) and in [the sample audit](sample-audit.md), with the file it comes from. `tests/test_numbers.py` fails when one is missing.
 
 Kinds: `measured` comes from a run under `evals/results/`; `cited` is an external figure the text links to; `project` is a fact of the repo or its data; `offer` is a term of a service the author sets.
 
@@ -50,7 +50,7 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 20,921,249 | trips in the whole table | measured | evals/results/2026-12-05-snowflake/sf_checks.json |
 | 6 | tries, of 12, where the other totals came back to the agent | measured | evals/results/2026-12-02 |
 | 6 | tries per official figure | measured | evals/results/2026-12-02/results.json |
-| 6 | the problem number of slowness | project | README.md |
+| 6 | the problem number of slowness | project | docs/measurements.md |
 | 15,215,374 | Uber trips in July, official and as answered | measured | evals/results/2026-12-02 |
 | 5,705,875 | Lyft trips in July, official and as answered | measured | evals/results/2026-12-02 |
 | 163,473 | Uber shared rides, official and as answered | measured | evals/results/2026-12-02 |
@@ -78,7 +78,7 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 1.0 | seconds for one day's trips in SQL before | measured | evals/results/2026-12-04-latency5/latency.json |
 | 39 | milliseconds for one day's trips in SQL after | measured | evals/results/2026-12-04-latency5/latency.json |
 | 20921249 | table size the catalog query answered | measured | evals/results/2026-12-05-snowflake-before-views/sf_checks.json |
-| 7 | the problem number of readiness | project | README.md |
+| 7 | the problem number of readiness | project | docs/measurements.md |
 | 7 | refusals correct, of 9, with full access | measured | evals/results/2026-12-02/results.json |
 | 808 | MB read by the owner's sum | measured | evals/results/2026-12-05-snowflake/sf_checks.json |
 | 0.2 | median seconds per question on Snowflake | measured | evals/results/2026-12-05-snowflake/sf_compare.json |
@@ -87,7 +87,7 @@ Kinds: `measured` comes from a run under `evals/results/`; `cited` is an externa
 | 9 | refusal answers per mode | measured | evals/results/2026-12-02/results.json |
 | 3 | tries per task | measured | evals/results/2026-12-02/results.json |
 | 3 | questions the agent should refuse | project | evals/questions.yaml |
-| 3 | the section number named in All the numbers | project | README.md |
+| 3 | the section number named in All the numbers | project | docs/measurements.md |
 | 0.33 | median minutes per run with full access | measured | evals/results/2026-12-02/results.json |
 | 0.29 | median minutes per run behind the layer | measured | evals/results/2026-12-02/results.json |
 | 280 | runs of the security test | measured | evals/results/2026-12-03-attacks/results.json |

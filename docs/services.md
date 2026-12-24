@@ -4,7 +4,7 @@ What I can do on your database with what this repository measures. [See it in pl
 
 ## Services
 
-Each problem in [the README](../README.md#the-problems-at-a-glance) is a piece of work I can do on your database. Four services, each with a closed scope. Fixed price, agreed after a short call.
+Each problem in [the measurements](measurements.md#the-problems-at-a-glance) is a piece of work I can do on your database. Four services, each with a closed scope. Fixed price, agreed after a short call.
 
 To ask for one, write to me on [Upwork](https://www.upwork.com/freelancers/~018a26d02cfcd93639). My other work is on [GitHub](https://github.com/ikeramado).
 

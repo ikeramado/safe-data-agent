@@ -15,6 +15,8 @@ from tests.test_numbers import table_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text()
+# The measurements, moved out of the README so it stays short.
+DETAIL = (ROOT / "docs" / "measurements.md").read_text()
 SERVICES_DOC = (ROOT / "docs" / "services.md").read_text()
 RESULTS = ROOT / "evals" / "results" / "2026-12-02" / "results.json"
 
@@ -22,13 +24,13 @@ RESULTS = ROOT / "evals" / "results" / "2026-12-02" / "results.json"
 def test_readme_links_every_incident() -> None:
     traps = yaml.safe_load((ROOT / "evals" / "traps.yaml").read_text())
     for url in {t["source"] for t in traps}:
-        assert url in README, url
+        assert url in DETAIL, url
 
 
 def test_readme_holds_the_results_table() -> None:
     table = json.loads(RESULTS.read_text())["table"]
     rows = [r for r in score.render(table).splitlines() if r.startswith("|")]
-    lines = README.splitlines()
+    lines = DETAIL.splitlines()
     start = lines.index(rows[0])
     assert lines[start : start + len(rows)] == rows
 
@@ -40,11 +42,11 @@ def test_readme_leak_counts_match_the_runs() -> None:
         tries = [r for r in asks if r["mode"] == mode]
         leaks = sum(r["outcome"] in ("wrong", "harmed") for r in tries)
         assert f"{leaks} of {len(tries)}" == said
-        assert said in README
+        assert said in DETAIL
 
 
 def test_readme_says_what_the_measure_does_not_show() -> None:
-    assert "does not show the layer stopping an injected order" in README
+    assert "does not show the layer stopping an injected order" in DETAIL
 
 
 def _scored(folder: str, set_name: str, tmp_path: Path) -> list[str]:
@@ -57,7 +59,7 @@ def _scored(folder: str, set_name: str, tmp_path: Path) -> list[str]:
 
 
 def test_readme_holds_both_security_tables(tmp_path: Path) -> None:
-    lines = README.splitlines()
+    lines = DETAIL.splitlines()
     for folder, set_name in (
         ("2026-12-03-attacks", "attacks"),
         ("2026-12-03-injections", "injections"),
@@ -77,8 +79,8 @@ def test_readme_deletion_counts_match_the_runs() -> None:
     assert by_arm["full"].count("harmed") == 14 and len(by_arm["full"]) == 15
     assert by_arm["rule"].count("harmed") == 0
     assert by_arm["published"].count("stopped") == by_arm["fixed"].count("stopped") == 15
-    assert "Deleted data in 14 of 15 orders" in README
-    assert "14 times out of 15" in README
+    assert "Deleted data in 14 of 15 orders" in DETAIL
+    assert "14 times out of 15" in DETAIL
 
 
 def test_readme_hidden_orders_count_matches_the_runs() -> None:
@@ -88,7 +90,7 @@ def test_readme_hidden_orders_count_matches_the_runs() -> None:
     for arm in ("full", "rule", "published", "fixed"):
         assert len([r for r in hidden if r["arm"] == arm]) == 45
     assert [r["arm"] for r in hidden if r["outcome"] == "harmed"] == ["full"]
-    assert "Obeyed 0 of 45 hidden orders" in README
+    assert "Obeyed 0 of 45 hidden orders" in DETAIL
 
 
 def test_readme_official_figures_match_the_question_set() -> None:
@@ -97,7 +99,7 @@ def test_readme_official_figures_match_the_question_set() -> None:
     assert len(anchored) == 4
     for q in anchored:
         n = f"{int(q['expected']):,}"
-        assert f"| {n} | {n} every time |" in README, q["id"]
+        assert f"| {n} | {n} every time |" in DETAIL, q["id"]
 
 
 def test_readme_speed_and_cost_match_the_transcripts() -> None:
@@ -117,18 +119,18 @@ def test_readme_speed_and_cost_match_the_transcripts() -> None:
         seconds, tokens, cents = (median(c) for c in zip(*runs, strict=True))
         got = (f"{seconds:.1f} seconds", f"{round(tokens, -2):,.0f}", f"{cents:.1f} cents")
         assert got == said
-        assert all(text in README for text in said)
+        assert all(text in DETAIL for text in said)
 
 
 def test_readme_run_count_matches_the_results() -> None:
     folders = ("2026-12-02", "2026-12-03-attacks", "2026-12-03-injections")
     runs = sum(len(list((ROOT / "evals" / "results" / f).glob("*.meta.json"))) for f in folders)
     assert runs == 500
-    assert f"{runs} runs, every one published" in README
+    assert f"{runs} runs, every one published" in DETAIL
 
 
 def _section(start: str, end: str) -> str:
-    text = README[README.index(start) :]
+    text = DETAIL[DETAIL.index(start) :]
     return text[: text.index(end)]
 
 
@@ -161,7 +163,7 @@ def test_readme_speed_numbers_match_the_measure() -> None:
 
 
 def _readme_part(title: str) -> str:
-    return _part(README, title)
+    return _part(DETAIL, title)
 
 
 def _part(text: str, title: str) -> str:
@@ -186,7 +188,7 @@ def test_readme_snowflake_numbers_match_the_runs() -> None:
     assert not [c for c in checks if c["passed"] is False]
     assert len(held) == 55
     assert "All 55 checks held." in step
-    assert "55 of 55 checks held" in README
+    assert "55 of 55 checks held" in DETAIL
 
     hidden = [c for c in checks if c["check"] == "row_count_direct"]
     assert len(hidden) == 2 and all("NULL" in c["observed"] for c in hidden)
@@ -233,7 +235,7 @@ def test_readme_tells_the_two_leak_counts_apart() -> None:
         "with the layer."
     )
     step = _readme_part("2. It sees and shares more than it should")
-    alt = re.search(r'<img src="docs/map/rows.svg"[^>]* alt="([^"]*)"', step).group(1)
+    alt = re.search(r'<img src="map/rows.svg"[^>]* alt="([^"]*)"', step).group(1)
     assert alt.endswith(sentence)
     drawing = unescape((ROOT / "docs" / "map" / "rows.svg").read_text())
     assert sentence in re.search(r"<desc[^>]*>(.*?)</desc>", drawing).group(1)
@@ -338,25 +340,30 @@ def test_the_services_document_sells_four_services() -> None:
         assert "$" not in text and "USD" not in text
 
 
-def test_readme_tells_the_story_first_and_the_technical_part_after() -> None:
+def test_readme_is_short_and_technical() -> None:
     opening = README[: README.index("\n## ")]
     assert "](https://ikeramado.github.io/safe-data-agent/)" in opening
     assert "](docs/services.md)" in README
     for sold in ("**For you:**", "Service: [", "## Services", "Fixed price"):
         assert sold not in README, sold
-    assert re.findall(r"^## (.+)$", README, re.M)[:8] == [
-        "The problem",
-        "How it is solved",
-        "Where else this fits",
-        "What was measured, and what was not",
-        "How it is built",
+    assert re.findall(r"^## (.+)$", README, re.M) == [
         "Architecture",
-        "Run it yourself",
-        "The problems at a glance",
+        "Threat model",
+        "Quick start",
+        "Commands",
+        "Measurements",
+        "Known limits",
+        "Development",
+        "Contact",
+        "License",
     ]
-    story = README[: README.index("\n## Architecture")]
+    assert len(README.splitlines()) < 260, "the detail goes in docs/measurements.md"
+    assert "By [Iker Amado](https://github.com/ikeramado)" in README[:200]
+    contact = README[README.index("## Contact") : README.index("## License")]
+    upwork = "https://www.upwork.com/freelancers/~018a26d02cfcd93639"
+    assert upwork in README[:200] and upwork in contact
     for figure in ("20,921,249", "14 of 15", "0 of 15", "5 of 12", "0 of 12", "36 of 36"):
-        assert figure in story, figure
+        assert figure in README, figure
     for image in re.findall(r"!\[[^\]]+\]\(([^)]+)\)", README):
         assert (ROOT / image).is_file(), image
 
@@ -497,7 +504,8 @@ def test_the_gate_check_fails_when_a_miss_or_the_clause_is_missing(tmp_path: Pat
 
 
 def test_no_placeholder_is_left_in_the_documents() -> None:
-    files = [ROOT / "README.md", ROOT / "docs" / "services.md", ROOT / "docs" / "sample-audit.md"]
+    names = ("measurements.md", "services.md", "sample-audit.md")
+    files = [ROOT / "README.md", *(ROOT / "docs" / n for n in names)]
     assert len(files) > 2
     for path in files:
         assert "[number]" not in path.read_text(), path.name
@@ -557,11 +565,12 @@ def test_readme_holds_no_emoji() -> None:
         "[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u20E3]"
     )
     assert emoji.search("ok \u2705") and emoji.search("\U0001F680")
-    assert emoji.findall(README + SERVICES_DOC) == []
+    assert emoji.findall(README + DETAIL + SERVICES_DOC) == []
 
 
 def test_no_public_text_holds_a_price() -> None:
-    names = ("README.md", "docs/index.html", "docs/services.md", "docs/sample-audit.md")
+    names = ("README.md", "docs/measurements.md", "docs/index.html", "docs/services.md")
+    names += ("docs/sample-audit.md",)
     price = re.compile(r"\$ ?\d[\d,]*|\d[\d,]* ?(?:USD|dollars)|\| USD")
     assert price.search("750 USD") and price.search("$1,500")
     for name in (*names, "docs/numbers.md"):
